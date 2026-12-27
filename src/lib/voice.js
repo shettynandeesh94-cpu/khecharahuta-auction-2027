@@ -159,7 +159,14 @@ function pickBestVoice(voices, preferredLang, customVoiceURI) {
   )
 }
 
+// Keep strong references to active utterances so Chrome/Edge never garbage-collects
+// and cuts off speech mid-sentence!
+const activeUtterances = new Set()
+let speechSessionId = 0
+
 export function stopSpeaking() {
+  speechSessionId++
+  activeUtterances.clear()
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return
   try {
     window.speechSynthesis.cancel()
@@ -177,29 +184,107 @@ export function speakAuctionLine({
   voiceURI = '',
   interrupt = true,
 }) {
-  if (!enabled || !text) return
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return
+  return speakAuctionLineAsync({ text, lang, enabled, rate, pitch, voiceURI, interrupt })
+}
 
-  try {
-    if (interrupt) {
-      window.speechSynthesis.cancel()
+/**
+ * Resolves only AFTER the full announcement finishes speaking
+ * (so "SOLD!" / "UNSOLD" / "Going Once" never get cut off prematurely!).
+ */
+export function speakAuctionLineAsync({
+  text,
+  lang = 'en',
+  enabled = true,
+  rate = 1.0,
+  pitch = 1.0,
+  voiceURI = '',
+  interrupt = true,
+}) {
+  return new Promise((resolve) => {
+    if (!enabled || !text) {
+      resolve(false)
+      return
     }
-    const utter = new SpeechSynthesisUtterance(text)
-    const voices = getAvailableVoices()
-    const chosen = pickBestVoice(voices, lang, voiceURI)
-    if (chosen) {
-      utter.voice = chosen
-      utter.lang = chosen.lang
-    } else {
-      utter.lang = lang === 'kn' ? 'kn-IN' : 'en-IN'
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      resolve(false)
+      return
     }
-    utter.rate = Math.max(0.7, Math.min(1.5, rate))
-    utter.pitch = Math.max(0.7, Math.min(1.3, pitch))
-    utter.volume = 1
-    window.speechSynthesis.speak(utter)
-  } catch {
-    // ignore browser autoplay errors
-  }
+
+    const mySession = interrupt ? ++speechSessionId : speechSessionId
+    let settled = false
+    const finish = (ok) => {
+      if (settled) return
+      settled = true
+      clearTimeout(safetyTimer)
+      clearInterval(keepAlive)
+      resolve(ok)
+    }
+
+    // Fallback timeout scaled to sentence length so UI can never hang forever
+    const maxWaitMs = Math.max(4500, Math.min(18000, text.length * 140))
+    const safetyTimer = setTimeout(() => finish(true), maxWaitMs)
+    let keepAlive = null
+
+    try {
+      const synth = window.speechSynthesis
+      if (interrupt) {
+        activeUtterances.clear()
+        synth.cancel()
+      }
+
+      const startSpeech = () => {
+        if (mySession !== speechSessionId) {
+          finish(false)
+          return
+        }
+        const utter = new SpeechSynthesisUtterance(text)
+        const voices = getAvailableVoices()
+        const chosen = pickBestVoice(voices, lang, voiceURI)
+        if (chosen) {
+          utter.voice = chosen
+          utter.lang = chosen.lang
+        } else {
+          utter.lang = lang === 'kn' ? 'kn-IN' : 'en-IN'
+        }
+        utter.rate = Math.max(0.7, Math.min(1.5, rate))
+        utter.pitch = Math.max(0.7, Math.min(1.3, pitch))
+        utter.volume = 1
+
+        activeUtterances.add(utter)
+
+        utter.onend = () => {
+          activeUtterances.delete(utter)
+          finish(true)
+        }
+        utter.onerror = () => {
+          activeUtterances.delete(utter)
+          finish(false)
+        }
+
+        // Chromium workaround: keep long speech alive without pausing silently
+        keepAlive = setInterval(() => {
+          if (mySession !== speechSessionId) {
+            clearInterval(keepAlive)
+            return
+          }
+          if (synth.speaking && !synth.paused) {
+            synth.resume()
+          }
+        }, 4000)
+
+        synth.speak(utter)
+      }
+
+      // Small delay after cancel() prevents Chrome from dropping the very next utterance!
+      if (interrupt) {
+        setTimeout(startSpeech, 80)
+      } else {
+        startSpeech()
+      }
+    } catch {
+      finish(false)
+    }
+  })
 }
 
 function cleanPositionForSpeech(posValue, useKn) {

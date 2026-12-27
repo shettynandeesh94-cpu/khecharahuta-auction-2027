@@ -3,11 +3,13 @@ import { Plus, Trash2, Edit3, Check, X, Users, Wallet } from 'lucide-react'
 import { TEAM_COLORS, getPositionLabel } from '../config'
 import { useLang } from '../context/LanguageContext'
 
-export default function TeamsView({ teams, players, results, teamStats, onAddTeam, onUpdateTeam, onDeleteTeam }) {
+export default function TeamsView({ teams, players, results, teamStats, onAddTeam, onUpdateTeam, onDeleteTeam, onReplaceAllTeams }) {
   const { lang, tr } = useLang()
   const [editingId, setEditingId] = useState(null)
-  const [draft, setDraft] = useState({ name: '', owner: '', purse: 10000, maxPlayers: 8, color: '#f59e0b' })
+  const [draft, setDraft] = useState({ name: '', owner: '', purse: 50000, maxPlayers: 8, color: '#f59e0b' })
   const [adding, setAdding] = useState(false)
+  const [bulkOpen, setBulkOpen] = useState(false)
+  const [bulkDraft, setBulkDraft] = useState([])
 
   const startEdit = (team) => {
     setEditingId(team.id)
@@ -27,7 +29,7 @@ export default function TeamsView({ teams, players, results, teamStats, onAddTea
       ...draft,
       name: draft.name.trim(),
       owner: draft.owner.trim(),
-      purse: Number(draft.purse) || 10000,
+      purse: Number(draft.purse) || 50000,
       maxPlayers: Math.max(1, Number(draft.maxPlayers) || 8),
     })
     setEditingId(null)
@@ -40,12 +42,31 @@ export default function TeamsView({ teams, players, results, teamStats, onAddTea
       id: `team-${Date.now()}`,
       name: draft.name.trim(),
       owner: draft.owner.trim(),
-      purse: Number(draft.purse) || 10000,
+      purse: Number(draft.purse) || 50000,
       maxPlayers: Math.max(1, Number(draft.maxPlayers) || 8),
       color: draft.color,
     })
-    setDraft({ name: '', owner: '', purse: 10000, maxPlayers: 8, color: TEAM_COLORS[teams.length % TEAM_COLORS.length].hex })
+    setDraft({ name: '', owner: '', purse: 50000, maxPlayers: 8, color: TEAM_COLORS[teams.length % TEAM_COLORS.length].hex })
     setAdding(false)
+  }
+
+  const openBulkRename = () => {
+    setBulkDraft(teams.map((t) => ({ ...t })))
+    setBulkOpen(true)
+  }
+
+  const saveBulkRename = (e) => {
+    e.preventDefault()
+    onReplaceAllTeams(
+      bulkDraft.map((t, i) => ({
+        ...t,
+        name: String(t.name || `Team ${i + 1}`).trim() || `Team ${i + 1}`,
+        owner: String(t.owner || '').trim(),
+        purse: Math.max(500, Number(t.purse) || 50000),
+        maxPlayers: Math.max(1, Number(t.maxPlayers) || 8),
+      }))
+    )
+    setBulkOpen(false)
   }
 
   return (
@@ -60,24 +81,101 @@ export default function TeamsView({ teams, players, results, teamStats, onAddTea
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setDraft({
-              name: '',
-              owner: '',
-              purse: 10000,
-              maxPlayers: 8,
-              color: TEAM_COLORS[teams.length % TEAM_COLORS.length].hex,
-            })
-            setAdding(true)
-          }}
-          className="btn-gold inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>{tr('ಹೊಸ ತಂಡ ಸೇರಿಸಿ', 'Add Team')}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={openBulkRename}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600/80 hover:bg-blue-500 border border-blue-400/40 text-xs sm:text-sm font-extrabold text-white cursor-pointer"
+          >
+            <Edit3 className="w-4 h-4" />
+            <span>{tr('ಎಲ್ಲಾ ತಂಡಗಳ ಹೆಸರು ಬದಲಾಯಿಸಿ', 'Rename All Teams')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setDraft({
+                name: '',
+                owner: '',
+                purse: 50000,
+                maxPlayers: 8,
+                color: TEAM_COLORS[teams.length % TEAM_COLORS.length].hex,
+              })
+              setAdding(true)
+            }}
+            className="btn-gold inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{tr('ಹೊಸ ತಂಡ ಸೇರಿಸಿ', 'Add Team')}</span>
+          </button>
+        </div>
       </div>
+
+      {/* Bulk Quick Rename All Teams Form */}
+      {bulkOpen && (
+        <form onSubmit={saveBulkRename} className="glass-gold rounded-3xl p-5 space-y-3 animate-pop">
+          <div className="flex items-center justify-between">
+            <h3 className="font-display text-lg font-extrabold text-amber-300">
+              {tr('ನಿಮ್ಮ ಸ್ವಂತ ತಂಡದ ಹೆಸರುಗಳನ್ನು ನಮೂದಿಸಿ', 'Enter Your Custom Team Names')}
+            </h3>
+            <button type="button" onClick={() => setBulkOpen(false)} className="p-1.5 rounded-lg bg-white/10 text-white cursor-pointer">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="grid md:grid-cols-2 gap-3">
+            {bulkDraft.map((t, idx) => (
+              <div key={t.id} className="rounded-2xl bg-[#040e29] border border-white/12 p-3 grid grid-cols-12 gap-2 items-center">
+                <span className="col-span-1 w-4 h-8 rounded-full" style={{ backgroundColor: t.color }} />
+                <input
+                  required
+                  value={t.name}
+                  onChange={(e) =>
+                    setBulkDraft((prev) =>
+                      prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item))
+                    )
+                  }
+                  placeholder={`Team ${idx + 1}`}
+                  className="col-span-5 px-2.5 py-2 rounded-lg bg-slate-950/80 border border-white/15 focus:border-amber-400 text-xs font-bold text-white outline-none"
+                />
+                <input
+                  type="number"
+                  min={500}
+                  value={t.purse}
+                  onChange={(e) =>
+                    setBulkDraft((prev) =>
+                      prev.map((item, i) => (i === idx ? { ...item, purse: e.target.value } : item))
+                    )
+                  }
+                  placeholder="50000"
+                  title={tr('ಪರ್ಸ್ (₹)', 'Purse (₹)')}
+                  className="col-span-4 px-2 py-2 rounded-lg bg-slate-950/80 border border-white/15 focus:border-amber-400 text-xs font-bold text-amber-300 outline-none"
+                />
+                <input
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={t.maxPlayers}
+                  onChange={(e) =>
+                    setBulkDraft((prev) =>
+                      prev.map((item, i) => (i === idx ? { ...item, maxPlayers: e.target.value } : item))
+                    )
+                  }
+                  title={tr('ಗರಿಷ್ಠ ಆಟಗಾರರು', 'Max Squad')}
+                  className="col-span-2 px-2 py-2 rounded-lg bg-slate-950/80 border border-white/15 focus:border-amber-400 text-xs font-bold text-white outline-none text-center"
+                />
+              </div>
+            ))}
+          </div>
+          <div className="flex justify-end gap-2 pt-1">
+            <button type="button" onClick={() => setBulkOpen(false)} className="px-4 py-2 rounded-xl bg-white/10 text-xs font-bold text-white cursor-pointer">
+              {tr('ರದ್ದುಮಾಡಿ', 'Cancel')}
+            </button>
+            <button type="submit" className="btn-gold px-6 py-2 rounded-xl text-xs font-extrabold cursor-pointer">
+              {tr('ಎಲ್ಲಾ ಉಳಿಸಿ', 'Save All Teams')}
+            </button>
+          </div>
+        </form>
+      )}
 
       {/* Add Team Form */}
       {adding && (

@@ -32,6 +32,7 @@ export default function LiveStage({
   stampState,
   hammerCallStep,
   onSelectPlayer,
+  onSelectTeam,
   onRaiseBid,
   onUndoBid,
   onSell,
@@ -43,7 +44,8 @@ export default function LiveStage({
   onCancelHammerCalls,
 }) {
   const { lang, tr } = useLang()
-  const [customIncrement, setCustomIncrement] = useState('')
+  const [exactBidInput, setExactBidInput] = useState('')
+  const [bidWarning, setBidWarning] = useState('')
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [pulseKey, setPulseKey] = useState(0)
 
@@ -105,26 +107,61 @@ export default function LiveStage({
     }
   }
 
-  const handleTeamBid = (team, incOverride) => {
+  // Clicking a team card ONLY selects that team (does NOT auto-increase bid!)
+  const handleTeamSelect = (team) => {
     if (!currentPlayer || stampState) return
     const stats = teamStats[team.id]
     if (!stats || stats.spotsLeft <= 0) return
-    const inc = incOverride ?? (leadingTeamId ? 100 : 0)
-    const nextAmount = leadingTeamId ? currentBid + inc : Math.max(basePrice, currentBid)
-    if (nextAmount > stats.maxSafeBid) return
-    onRaiseBid(team.id, nextAmount)
+    setBidWarning('')
+    onSelectTeam(team.id)
   }
 
-  const handleCustomRaise = (e) => {
-    e.preventDefault()
-    const val = Number(customIncrement)
-    if (!leadingTeamId || !val || val <= 0) return
+  const handleAddIncrement = (inc) => {
+    if (!leadingTeamId || stampState) return
     const stats = teamStats[leadingTeamId]
-    const nextAmount = currentBid + val
-    if (stats && nextAmount <= stats.maxSafeBid) {
-      onRaiseBid(leadingTeamId, nextAmount)
-      setCustomIncrement('')
+    const nextAmount = currentBid + inc
+    if (!stats || nextAmount > stats.maxSafeBid) {
+      setBidWarning(
+        tr(
+          `ಈ ತಂಡದ ಗರಿಷ್ಠ ಸುರಕ್ಷಿತ ಬಿಡ್: ₹${(stats?.maxSafeBid || 0).toLocaleString('en-IN')}`,
+          `Max safe bid for this team: ₹${(stats?.maxSafeBid || 0).toLocaleString('en-IN')}`
+        )
+      )
+      return
     }
+    setBidWarning('')
+    onRaiseBid(leadingTeamId, nextAmount)
+  }
+
+  const handleExactBidSubmit = (e) => {
+    e.preventDefault()
+    if (!leadingTeamId || stampState) {
+      setBidWarning(tr('ಮೊದಲು ಕೆಳಗಿನಿಂದ ತಂಡವನ್ನು ಆಯ್ಕೆಮಾಡಿ.', 'Please select a team card below first.'))
+      return
+    }
+    const val = Number(exactBidInput)
+    if (!val || val < basePrice) {
+      setBidWarning(
+        tr(
+          `ಕನಿಷ್ಠ ಬಿಡ್ ಮೊತ್ತ ₹${basePrice.toLocaleString('en-IN')} ಆಗಿರಬೇಕು.`,
+          `Bid amount must be at least ₹${basePrice.toLocaleString('en-IN')}.`
+        )
+      )
+      return
+    }
+    const stats = teamStats[leadingTeamId]
+    if (stats && val > stats.maxSafeBid) {
+      setBidWarning(
+        tr(
+          `ಈ ತಂಡದ ಗರಿಷ್ಠ ಸುರಕ್ಷಿತ ಬಿಡ್: ₹${stats.maxSafeBid.toLocaleString('en-IN')}`,
+          `Max safe bid for this team: ₹${stats.maxSafeBid.toLocaleString('en-IN')}`
+        )
+      )
+      return
+    }
+    setBidWarning('')
+    onRaiseBid(leadingTeamId, val)
+    setExactBidInput('')
   }
 
   const currentResult = currentPlayer ? results[currentPlayer.id] : null
@@ -158,7 +195,7 @@ export default function LiveStage({
 
           <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#040e29] border border-white/15 text-xs">
             <span className="text-slate-400 font-semibold">{tr('ಮೂಲ ಬೆಲೆ:', 'Base:')}</span>
-            {[100, 200, 500].map((bp) => (
+            {[500, 1000, 2000, 5000].map((bp) => (
               <button
                 key={bp}
                 type="button"
@@ -169,7 +206,7 @@ export default function LiveStage({
                     : 'text-slate-300 hover:bg-white/10'
                 }`}
               >
-                ₹{bp}
+                ₹{bp.toLocaleString('en-IN')}
               </button>
             ))}
           </div>
@@ -422,45 +459,56 @@ export default function LiveStage({
                 </div>
               </div>
 
-              {/* Quick Increment Buttons */}
-              <div className="flex flex-wrap items-center gap-2 no-print">
-                <span className="text-xs font-bold text-slate-400 mr-1">
-                  {tr('ತ್ವರಿತ ಏರಿಕೆ:', 'Quick Raise:')}
-                </span>
-                {[50, 100, 200, 500].map((inc) => (
-                  <button
-                    key={inc}
-                    type="button"
-                    disabled={!leadingTeamId}
-                    onClick={() => {
-                      const stats = teamStats[leadingTeamId]
-                      if (stats && currentBid + inc <= stats.maxSafeBid) {
-                        onRaiseBid(leadingTeamId, currentBid + inc)
-                      }
-                    }}
-                    className="px-3.5 py-2 rounded-xl bg-amber-400/18 hover:bg-amber-400/35 border border-amber-400/45 text-amber-200 font-extrabold text-sm cursor-pointer disabled:opacity-35"
-                  >
-                    +₹{inc}
-                  </button>
-                ))}
+              {/* Manual Increment Buttons + Exact Bid Amount Text Field */}
+              <div className="space-y-2.5 no-print">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-bold text-slate-400 mr-1">
+                    {tr('ಮೊತ್ತ ಹೆಚ್ಚಿಸಿ:', 'Increase Bid:')}
+                  </span>
+                  {[500, 1000, 2000, 5000].map((inc) => (
+                    <button
+                      key={inc}
+                      type="button"
+                      disabled={!leadingTeamId}
+                      onClick={() => handleAddIncrement(inc)}
+                      className="px-3.5 py-2 rounded-xl bg-amber-400/18 hover:bg-amber-400/35 border border-amber-400/45 text-amber-200 font-extrabold text-sm cursor-pointer disabled:opacity-35"
+                    >
+                      +₹{inc.toLocaleString('en-IN')}
+                    </button>
+                  ))}
+                </div>
 
-                <form onSubmit={handleCustomRaise} className="inline-flex items-center gap-1.5 ml-auto">
+                <form onSubmit={handleExactBidSubmit} className="flex flex-wrap items-center gap-2">
                   <input
                     type="number"
-                    min={1}
-                    value={customIncrement}
-                    onChange={(e) => setCustomIncrement(e.target.value)}
-                    placeholder="+₹"
-                    className="w-20 px-2.5 py-2 rounded-xl bg-[#040e29] border border-white/15 focus:border-amber-400 text-xs font-bold text-white outline-none"
+                    min={basePrice}
+                    step={50}
+                    value={exactBidInput}
+                    onChange={(e) => {
+                      setExactBidInput(e.target.value)
+                      if (bidWarning) setBidWarning('')
+                    }}
+                    placeholder={tr(
+                      'ನಿಖರ ಬಿಡ್ ಮೊತ್ತ ಟೈಪ್ ಮಾಡಿ (ಉದಾ: 5000)',
+                      'Enter exact bid amount (e.g. 5000)'
+                    )}
+                    className="flex-1 min-w-[200px] px-4 py-2.5 rounded-xl bg-[#040e29] border border-amber-400/35 focus:border-amber-400 text-sm font-bold text-white outline-none placeholder:text-slate-500"
                   />
                   <button
                     type="submit"
-                    disabled={!leadingTeamId || !customIncrement}
-                    className="px-3 py-2 rounded-xl bg-white/12 hover:bg-white/22 text-xs font-bold text-white cursor-pointer disabled:opacity-35"
+                    disabled={!leadingTeamId || !exactBidInput}
+                    className="btn-gold px-5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold cursor-pointer disabled:opacity-35"
                   >
-                    {tr('ಸೇರಿಸಿ', 'Add')}
+                    {tr('ಮೊತ್ತ ನಿಗದಿಪಡಿಸಿ', 'Set Bid Amount')}
                   </button>
                 </form>
+
+                {bidWarning && (
+                  <p className="text-xs text-rose-300 font-semibold flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{bidWarning}</span>
+                  </p>
+                )}
               </div>
 
               {/* Recent bid mini history */}
@@ -550,8 +598,8 @@ export default function LiveStage({
                 <Gavel className="w-4 h-4" />
                 <span>
                   {tr(
-                    'ಬಿಡ್ ಮಾಡಲು ತಂಡದ ಮೇಲೆ ಕ್ಲಿಕ್ ಮಾಡಿ (ಸ್ವಯಂಚಾಲಿತ +₹100):',
-                    'Click any team to place a bid (auto +₹100):'
+                    'ಮೊದಲು ತಂಡವನ್ನು ಆಯ್ಕೆಮಾಡಿ (ಮೊತ್ತ ತಾನಾಗಿಯೇ ಹೆಚ್ಚಾಗುವುದಿಲ್ಲ — ಮೇಲಿನ ಬಟನ್/ಬಾಕ್ಸ್ ಬಳಸಿ):',
+                    'Click a team to select it (amount will NOT auto-increase — use buttons or box above):'
                   )}
                 </span>
               </div>
@@ -577,17 +625,15 @@ export default function LiveStage({
                     spotsLeft: team.maxPlayers,
                     maxSafeBid: team.purse,
                   }
-                  const nextAmt = leadingTeamId ? currentBid + 100 : Math.max(basePrice, currentBid)
                   const isLeading = leadingTeamId === team.id
                   const isFull = st.spotsLeft <= 0
-                  const cantAfford = nextAmt > st.maxSafeBid
 
                   return (
                     <button
                       key={team.id}
                       type="button"
-                      disabled={isFull || cantAfford || Boolean(stampState)}
-                      onClick={() => handleTeamBid(team)}
+                      disabled={isFull || Boolean(stampState)}
+                      onClick={() => handleTeamSelect(team)}
                       className={`text-left p-3 rounded-2xl border-2 transition-all cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
                         isLeading ? 'scale-[1.03] shadow-xl' : 'hover:-translate-y-0.5'
                       }`}
@@ -614,12 +660,12 @@ export default function LiveStage({
                         <span>
                           {st.boughtCount}/{team.maxPlayers}
                         </span>
-                        <span>
+                        <span className={isLeading ? 'text-emerald-300 font-extrabold' : ''}>
                           {isFull
                             ? tr('ಪೂರ್ಣ', 'FULL')
-                            : cantAfford
-                            ? tr('ಸಾಕಾಗುವುದಿಲ್ಲ', 'LOW PURSE')
-                            : `₹${nextAmt}`}
+                            : isLeading
+                            ? tr('ಆಯ್ಕೆಯಾಗಿದೆ ✓', 'SELECTED ✓')
+                            : tr('ಆಯ್ಕೆಮಾಡಿ', 'Select')}
                         </span>
                       </div>
                     </button>

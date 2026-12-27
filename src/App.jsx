@@ -4,7 +4,7 @@ import { DEFAULT_TEAMS, SAMPLE_PLAYERS, TOURNAMENT } from './config'
 import { useLang } from './context/LanguageContext'
 import { supabase, isSupabaseConfigured } from './lib/supabase'
 import { playBidSound, playSoldSound, playUnsoldSound, playGavelTap } from './lib/sound'
-import { buildAnnouncementText, speakAuctionLine, stopSpeaking } from './lib/voice'
+import { buildAnnouncementText, speakAuctionLineAsync, stopSpeaking } from './lib/voice'
 import LiveStage from './components/LiveStage'
 import TeamsView from './components/TeamsView'
 import QueueView from './components/QueueView'
@@ -14,7 +14,7 @@ import VoiceSettingsModal from './components/VoiceSettingsModal'
 import ConfettiBurst from './components/ConfettiBurst'
 import AuctionLoginGate from './components/AuctionLoginGate'
 
-const STATE_KEY = 'khecharahuta_auction_arena_state_v1'
+const STATE_KEY = 'khecharahuta_auction_arena_state_v2'
 const VOICE_KEY = 'khecharahuta_auction_voice_v1'
 
 function loadSavedState() {
@@ -45,11 +45,11 @@ export default function App() {
   const [source, setSource] = useState(() => saved?.source || 'demo')
   const [teams, setTeams] = useState(() => saved?.teams || DEFAULT_TEAMS)
   const [results, setResults] = useState(() => saved?.results || {})
-  const [basePrice, setBasePrice] = useState(() => saved?.basePrice || 100)
+  const [basePrice, setBasePrice] = useState(() => saved?.basePrice || 1000)
   const [currentPlayerId, setCurrentPlayerId] = useState(
     () => saved?.currentPlayerId || SAMPLE_PLAYERS[0]?.id || null
   )
-  const [currentBid, setCurrentBid] = useState(() => saved?.basePrice || 100)
+  const [currentBid, setCurrentBid] = useState(() => saved?.basePrice || 1000)
   const [leadingTeamId, setLeadingTeamId] = useState(null)
   const [bidHistory, setBidHistory] = useState([])
   const [positionFilter, setPositionFilter] = useState('ALL')
@@ -99,7 +99,10 @@ export default function App() {
   const skipFirstAnnounceRef = useRef(true)
 
   const clearHammerTimers = useCallback(() => {
-    hammerTimersRef.current.forEach((id) => clearTimeout(id))
+    hammerTimersRef.current.forEach((item) => {
+      if (item && item.__token) item.__token.cancelled = true
+      else clearTimeout(item)
+    })
     hammerTimersRef.current = []
     setHammerCallStep(null)
   }, [])
@@ -124,12 +127,12 @@ export default function App() {
     }
   }, [voiceSettings])
 
-  // Speak helper
-  const say = useCallback(
+  // Speak helper — returns a Promise that resolves ONLY when the full sentence finishes!
+  const sayAsync = useCallback(
     (type, payload) => {
-      if (!soundOn || !voiceSettings.enabled) return
+      if (!soundOn || !voiceSettings.enabled) return Promise.resolve(false)
       const text = buildAnnouncementText(type, payload, voiceSettings.voiceLang)
-      speakAuctionLine({
+      return speakAuctionLineAsync({
         text,
         lang: voiceSettings.voiceLang,
         enabled: true,
@@ -140,6 +143,10 @@ export default function App() {
     },
     [soundOn, voiceSettings]
   )
+
+  const say = useCallback((type, payload) => {
+    sayAsync(type, payload)
+  }, [sayAsync])
 
   const announceCurrentPlayer = useCallback(
     (playerIdOverride) => {
@@ -233,7 +240,28 @@ export default function App() {
     [players, results, positionFilter]
   )
 
-  // Raising a bid cancels any running 1-2-3 call immediately (just like IPL!)
+  // Clicking a team ONLY selects that team (does NOT auto-increase the bid!)
+  const handleSelectTeam = useCallback(
+    (teamId) => {
+      clearHammerTimers()
+      setLeadingTeamId(teamId)
+      const team = teams.find((t) => t.id === teamId)
+      if (bidHistory.length === 0) {
+        // First selection locks team at current base price without increasing
+        setCurrentBid(basePrice)
+        setBidHistory([{ teamId, amount: basePrice }])
+        say('bid', { teamName: team?.name || 'Team', amount: basePrice })
+      } else {
+        // Switching leading team keeps exact current amount unchanged!
+        setBidHistory((prev) => [...prev, { teamId, amount: currentBid }])
+        say('bid', { teamName: team?.name || 'Team', amount: currentBid })
+      }
+      playBidSound(soundOn)
+    },
+    [clearHammerTimers, teams, bidHistory.length, basePrice, currentBid, say, soundOn]
+  )
+
+  // Raising/setting an explicit bid cancels any running 1-2-3 call immediately
   const handleRaiseBid = useCallback(
     (teamId, amount) => {
       clearHammerTimers()
@@ -264,24 +292,20 @@ export default function App() {
     })
   }, [basePrice, clearHammerTimers])
 
-  const handleSell = useCallback(() => {
+  const handleSell = useCallback(async () => {
     if (!currentPlayerId || !leadingTeamId) return
     clearHammerTimers()
+    const mySellId = currentPlayerId
     const team = teams.find((t) => t.id === leadingTeamId)
-    const player = players.find((p) => p.id === currentPlayerId)
+    const player = players.find((p) => p.id === mySellId)
     const soldAmt = currentBid
     setStampState({ type: 'sold', teamName: team?.name || '', amount: soldAmt })
     setConfettiKey(Date.now())
     playSoldSound(soundOn)
-    say('sold', {
-      full_name: player?.full_name || 'Player',
-      teamName: team?.name || 'Team',
-      amount: soldAmt,
-    })
 
     setResults((prev) => ({
       ...prev,
-      [currentPlayerId]: {
+      [mySellId]: {
         status: 'sold',
         teamId: leadingTeamId,
         amount: soldAmt,
@@ -289,17 +313,24 @@ export default function App() {
       },
     }))
 
-    setTimeout(() => {
-      setStampState(null)
-      const nextId =
-        players.find(
-          (p) =>
-            p.id !== currentPlayerId &&
-            !results[p.id] &&
-            (positionFilter === 'ALL' || p.position === positionFilter)
-        )?.id || null
-      resetStageBid(nextId)
-    }, 3200)
+    // WAIT until the FULL "Sold to <Team Name> for <Amount> rupees!" sentence finishes speaking!
+    await sayAsync('sold', {
+      full_name: player?.full_name || 'Player',
+      teamName: team?.name || 'Team',
+      amount: soldAmt,
+    })
+
+    // Small dramatic pause after sentence finishes before loading next player
+    await new Promise((r) => setTimeout(r, 900))
+    setStampState(null)
+    const nextId =
+      players.find(
+        (p) =>
+          p.id !== mySellId &&
+          !results[p.id] &&
+          (positionFilter === 'ALL' || p.position === positionFilter)
+      )?.id || null
+    resetStageBid(nextId)
   }, [
     currentPlayerId,
     leadingTeamId,
@@ -311,42 +342,38 @@ export default function App() {
     positionFilter,
     resetStageBid,
     clearHammerTimers,
-    say,
+    sayAsync,
   ])
 
-  // DRAMATIC IPL 3-CALL HAMMER ("Going Once... Going Twice... Final Call... SOLD!")
-  const handleStartHammerCalls = useCallback(() => {
+  // DRAMATIC IPL 3-CALL HAMMER — awaits each full sentence so NOTHING gets cut off!
+  const handleStartHammerCalls = useCallback(async () => {
     if (!currentPlayerId || !leadingTeamId || stampState) return
     clearHammerTimers()
+    const runToken = { cancelled: false }
+    hammerTimersRef.current = [{ __token: runToken }]
+
     const team = teams.find((t) => t.id === leadingTeamId)
     const teamName = team?.name || 'Team'
     const amount = currentBid
 
-    // Call 1 immediately
-    setHammerCallStep(1)
-    playGavelTap(soundOn, 1)
-    say('call', { step: 1, teamName, amount })
+    const waitMs = (ms) =>
+      new Promise((resolve) => {
+        const id = setTimeout(resolve, ms)
+        hammerTimersRef.current.push(id)
+      })
 
-    // Call 2 after 2.7s
-    const t2 = setTimeout(() => {
-      setHammerCallStep(2)
-      playGavelTap(soundOn, 2)
-      say('call', { step: 2, teamName, amount })
-    }, 2700)
+    for (const step of [1, 2, 3]) {
+      if (runToken.cancelled) return
+      setHammerCallStep(step)
+      playGavelTap(soundOn, step)
+      await sayAsync('call', { step, teamName, amount })
+      if (runToken.cancelled) return
+      await waitMs(step === 3 ? 1600 : 1000)
+    }
 
-    // Call 3 after 5.4s
-    const t3 = setTimeout(() => {
-      setHammerCallStep(3)
-      playGavelTap(soundOn, 3)
-      say('call', { step: 3, teamName, amount })
-    }, 5400)
-
-    // Auto-SOLD after 8.6s if no team interrupts!
-    const tSell = setTimeout(() => {
+    if (!runToken.cancelled) {
       handleSell()
-    }, 8600)
-
-    hammerTimersRef.current = [t2, t3, tSell]
+    }
   }, [
     currentPlayerId,
     leadingTeamId,
@@ -354,35 +381,37 @@ export default function App() {
     teams,
     currentBid,
     soundOn,
-    say,
+    sayAsync,
     clearHammerTimers,
     handleSell,
   ])
 
-  const handleUnsold = useCallback(() => {
+  const handleUnsold = useCallback(async () => {
     if (!currentPlayerId) return
     clearHammerTimers()
-    const player = players.find((p) => p.id === currentPlayerId)
+    const myPlayerId = currentPlayerId
+    const player = players.find((p) => p.id === myPlayerId)
     setStampState({ type: 'unsold' })
     playUnsoldSound(soundOn)
-    say('unsold', { full_name: player?.full_name || 'Player' })
 
     setResults((prev) => ({
       ...prev,
-      [currentPlayerId]: { status: 'unsold', at: new Date().toISOString() },
+      [myPlayerId]: { status: 'unsold', at: new Date().toISOString() },
     }))
 
-    setTimeout(() => {
-      setStampState(null)
-      const nextId =
-        players.find(
-          (p) =>
-            p.id !== currentPlayerId &&
-            !results[p.id] &&
-            (positionFilter === 'ALL' || p.position === positionFilter)
-        )?.id || null
-      resetStageBid(nextId)
-    }, 2400)
+    // WAIT until full unsold sentence finishes speaking!
+    await sayAsync('unsold', { full_name: player?.full_name || 'Player' })
+    await new Promise((r) => setTimeout(r, 700))
+
+    setStampState(null)
+    const nextId =
+      players.find(
+        (p) =>
+          p.id !== myPlayerId &&
+          !results[p.id] &&
+          (positionFilter === 'ALL' || p.position === positionFilter)
+      )?.id || null
+    resetStageBid(nextId)
   }, [
     currentPlayerId,
     players,
@@ -391,7 +420,7 @@ export default function App() {
     positionFilter,
     resetStageBid,
     clearHammerTimers,
-    say,
+    sayAsync,
   ])
 
   const handleRandomPick = useCallback(() => {
@@ -600,6 +629,7 @@ export default function App() {
             stampState={stampState}
             hammerCallStep={hammerCallStep}
             onSelectPlayer={(id) => resetStageBid(id)}
+            onSelectTeam={handleSelectTeam}
             onRaiseBid={handleRaiseBid}
             onUndoBid={handleUndoBid}
             onSell={handleSell}
@@ -626,6 +656,7 @@ export default function App() {
               setTeams((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)))
             }
             onDeleteTeam={(id) => setTeams((prev) => prev.filter((t) => t.id !== id))}
+            onReplaceAllTeams={(updated) => setTeams(updated)}
           />
         )}
 

@@ -39,12 +39,12 @@ export const TEAM_COLORS = [
 ]
 
 export const DEFAULT_TEAMS = [
-  { id: 'team-1', name: 'ಬಿಲ್ಲಾಡಿ ವಾರಿಯರ್ಸ್', owner: 'ತಂಡದ ಮಾಲೀಕರು 1', color: '#f59e0b', purse: 10000, maxPlayers: 8 },
-  { id: 'team-2', name: 'ಜಾನುವಾರುಕಟ್ಟೆ ಸ್ಟ್ರೈಕರ್ಸ್', owner: 'ತಂಡದ ಮಾಲೀಕರು 2', color: '#3b82f6', purse: 10000, maxPlayers: 8 },
-  { id: 'team-3', name: 'ಖೇಚರಾಹುತ ಕಿಂಗ್ಸ್', owner: 'ತಂಡದ ಮಾಲೀಕರು 3', color: '#10b981', purse: 10000, maxPlayers: 8 },
-  { id: 'team-4', name: 'ಫ್ರೆಂಡ್ಸ್ ಸ್ಪೈಕರ್ಸ್', owner: 'ತಂಡದ ಮಾಲೀಕರು 4', color: '#f43f5e', purse: 10000, maxPlayers: 8 },
-  { id: 'team-5', name: 'ರಾಯಲ್ ಚಾಲೆಂಜರ್ಸ್', owner: 'ತಂಡದ ಮಾಲೀಕರು 5', color: '#8b5cf6', purse: 10000, maxPlayers: 8 },
-  { id: 'team-6', name: 'ಸೂಪರ್ ಸ್ಮ್ಯಾಶರ್ಸ್', owner: 'ತಂಡದ ಮಾಲೀಕರು 6', color: '#06b6d4', purse: 10000, maxPlayers: 8 },
+  { id: 'team-1', name: 'Team 1', owner: '', color: '#f59e0b', purse: 50000, maxPlayers: 8 },
+  { id: 'team-2', name: 'Team 2', owner: '', color: '#3b82f6', purse: 50000, maxPlayers: 8 },
+  { id: 'team-3', name: 'Team 3', owner: '', color: '#10b981', purse: 50000, maxPlayers: 8 },
+  { id: 'team-4', name: 'Team 4', owner: '', color: '#f43f5e', purse: 50000, maxPlayers: 8 },
+  { id: 'team-5', name: 'Team 5', owner: '', color: '#8b5cf6', purse: 50000, maxPlayers: 8 },
+  { id: 'team-6', name: 'Team 6', owner: '', color: '#06b6d4', purse: 50000, maxPlayers: 8 },
 ]
 
 export const SAMPLE_PLAYERS = [

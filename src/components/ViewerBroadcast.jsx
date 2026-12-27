@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Gavel, Users, Trophy, Lock, Languages, Volume2, VolumeX, Radio, Wifi } from 'lucide-react'
+import { Gavel, Users, Trophy, Lock, Languages, Volume2, VolumeX, Radio, Wifi, Eye } from 'lucide-react'
 import { TOURNAMENT, getPositionLabel } from '../config'
 import { useLang } from '../context/LanguageContext'
 import { buildAnnouncementText, speakAuctionLine, stopSpeaking } from '../lib/voice'
 import { playBidSound, playSoldSound, playUnsoldSound, playGavelTap } from '../lib/sound'
 import ConfettiBurst from './ConfettiBurst'
 
-export default function ViewerBroadcast({ liveState, updatedAt, onOpenOperatorLogin, loading }) {
+export default function ViewerBroadcast({ liveState, updatedAt, viewerCount = 0, onOpenOperatorLogin, loading }) {
   const { lang, setLang, tr } = useLang()
   const [tab, setTab] = useState('live') // 'live' | 'teams' | 'results'
   const [audioOn, setAudioOn] = useState(false) // viewers tap once to enable sound cleanly
@@ -127,6 +127,15 @@ export default function ViewerBroadcast({ liveState, updatedAt, onOpenOperatorLo
                   <Wifi className="w-3 h-3" />
                   {tr('ವೀಕ್ಷಕ ಮೋಡ್', 'Live Viewer')}
                 </span>
+                {viewerCount > 0 && (
+                  <>
+                    <span className="text-slate-400">•</span>
+                    <span className="inline-flex items-center gap-1 text-amber-300 font-extrabold">
+                      <Eye className="w-3 h-3" />
+                      {viewerCount} {tr('ವೀಕ್ಷಕರು', 'watching')}
+                    </span>
+                  </>
+                )}
               </div>
             </div>
           </div>

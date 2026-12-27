@@ -2,6 +2,7 @@ import { supabase, isSupabaseConfigured } from './supabase'
 
 const LIVE_ROW_ID = 'live'
 const BROADCAST_CHANNEL = 'khecharahuta_auction_live_v1'
+const PRESENCE_CHANNEL = 'khecharahuta_auction_presence_v1'
 
 /**
  * Strip any private fields so viewers NEVER see phone numbers, UTRs, or receipts!
@@ -81,6 +82,51 @@ export function subscribeToLiveState(onUpdate) {
     .subscribe()
 
   return () => {
+    supabase.removeChannel(channel)
+  }
+}
+
+/**
+ * Live Viewer Count via Supabase Realtime Presence (zero SQL / zero DB writes!).
+ * Counts active public viewer tabs/phones watching the auction in real time.
+ */
+export function subscribeToViewerCount(role, onCount) {
+  if (!isSupabaseConfigured || !supabase) return () => {}
+
+  const sessionKey = `${role}-${Math.random().toString(36).slice(2, 10)}`
+  const channel = supabase.channel(PRESENCE_CHANNEL, {
+    config: {
+      presence: { key: sessionKey },
+    },
+  })
+
+  const computeCount = () => {
+    const state = channel.presenceState() || {}
+    let viewers = 0
+    for (const entries of Object.values(state)) {
+      if (Array.isArray(entries) && entries.some((e) => e?.role === 'viewer')) {
+        viewers += 1
+      }
+    }
+    onCount(viewers)
+  }
+
+  channel
+    .on('presence', { event: 'sync' }, computeCount)
+    .on('presence', { event: 'join' }, computeCount)
+    .on('presence', { event: 'leave' }, computeCount)
+    .subscribe(async (status) => {
+      if (status === 'SUBSCRIBED') {
+        try {
+          await channel.track({ role, joined_at: Date.now() })
+        } catch {
+          // ignore
+        }
+      }
+    })
+
+  return () => {
+    channel.untrack().catch(() => {})
     supabase.removeChannel(channel)
   }
 }

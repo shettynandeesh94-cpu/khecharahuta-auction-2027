@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Gavel, Users, ListChecks, Trophy, Database, Volume2, VolumeX, Languages, Mic, LogOut, Radio } from 'lucide-react'
+import { Gavel, Users, ListChecks, Trophy, Database, Volume2, VolumeX, Languages, Mic, LogOut, Radio, Eye } from 'lucide-react'
 import { DEFAULT_TEAMS, SAMPLE_PLAYERS, TOURNAMENT } from './config'
 import { useLang } from './context/LanguageContext'
 import { supabase, isSupabaseConfigured } from './lib/supabase'
@@ -10,6 +10,7 @@ import {
   publishLiveState,
   sanitizePlayerForPublic,
   subscribeToLiveState,
+  subscribeToViewerCount,
 } from './lib/liveSync'
 import LiveStage from './components/LiveStage'
 import TeamsView from './components/TeamsView'
@@ -57,8 +58,9 @@ export default function App() {
   const [viewerUpdatedAt, setViewerUpdatedAt] = useState('')
   const [viewerLoading, setViewerLoading] = useState(true)
 
-  // Operator broadcast sync status indicator
+  // Operator broadcast sync status & live watching count
   const [broadcastStatus, setBroadcastStatus] = useState('idle') // 'idle' | 'live' | 'error'
+  const [viewerCount, setViewerCount] = useState(0)
   const [lastEvent, setLastEvent] = useState(null)
 
   const [tab, setTab] = useState('stage')
@@ -143,6 +145,16 @@ export default function App() {
       clearInterval(pollId)
     }
   }, [authEmail])
+
+  // Real-time viewer counter via Supabase Presence (zero extra SQL needed!)
+  useEffect(() => {
+    if (checkingAuth) return
+    const role = authEmail ? 'operator' : 'viewer'
+    const cleanup = subscribeToViewerCount(role, (count) => {
+      setViewerCount(count)
+    })
+    return cleanup
+  }, [checkingAuth, authEmail])
 
   const emitEvent = useCallback((type, payload) => {
     setLastEvent({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, type, payload })
@@ -604,6 +616,7 @@ export default function App() {
         liveState={viewerLiveState}
         updatedAt={viewerUpdatedAt}
         loading={viewerLoading}
+        viewerCount={viewerCount}
         onOpenOperatorLogin={() => setShowLoginModal(true)}
       />
     )
@@ -641,6 +654,15 @@ export default function App() {
                     : broadcastStatus === 'error'
                     ? tr('SQL ರನ್ ಮಾಡಿ', 'RUN LIVE SQL')
                     : tr('ಸಂಪರ್ಕ...', 'SYNCING...')}
+                </span>
+                <span
+                  title={tr('ಈಗ ವೀಕ್ಷಿಸುತ್ತಿರುವವರು', 'People currently watching live')}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-500/20 border border-blue-400/45 text-[10px] font-black text-blue-200"
+                >
+                  <Eye className="w-3 h-3 text-amber-300" />
+                  <span>
+                    {viewerCount} {tr('ವೀಕ್ಷಕರು', 'watching')}
+                  </span>
                 </span>
               </div>
               <div className="text-[11px] font-semibold flex items-center gap-2">

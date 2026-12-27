@@ -5,6 +5,7 @@ export const TOURNAMENT = {
   title: 'ಖೇಚರಾಹುತ ಟ್ರೋಫಿ',
   titleEn: 'Khecharahuta Trophy',
   year: '2027',
+  auctionDateISO: '2027-01-11T17:00:00+05:30',
   auctionDate: '11-01-2027 • ಸಂಜೆ 5:00',
   auctionDateEn: '11-01-2027 • 5:00 PM',
   matchDate: '16-01-2027 • ಸಂಜೆ 8:30',

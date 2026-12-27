@@ -12,7 +12,21 @@ export default function ViewerBroadcast({ liveState, updatedAt, viewerCount = 0,
   const [audioOn, setAudioOn] = useState(false) // viewers tap once to enable sound cleanly
   const [confettiKey, setConfettiKey] = useState(0)
   const [pulseKey, setPulseKey] = useState(0)
+  const [nowMs, setNowMs] = useState(() => Date.now())
   const lastEventIdRef = useRef('')
+
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [])
+
+  const auctionTargetMs = new Date(TOURNAMENT.auctionDateISO || '2027-01-11T17:00:00+05:30').getTime()
+  const countdownDiff = Math.max(0, auctionTargetMs - nowMs)
+  const cdDays = Math.floor(countdownDiff / (1000 * 60 * 60 * 24))
+  const cdHours = Math.floor((countdownDiff / (1000 * 60 * 60)) % 24)
+  const cdMinutes = Math.floor((countdownDiff / (1000 * 60)) % 60)
+  const cdSeconds = Math.floor((countdownDiff / 1000) % 60)
+  const pad2 = (n) => String(n).padStart(2, '0')
 
   const players = liveState?.players || []
   const teams = liveState?.teams || []
@@ -235,15 +249,42 @@ export default function ViewerBroadcast({ liveState, updatedAt, viewerCount = 0,
             <h2 className="font-display text-3xl sm:text-5xl font-extrabold text-gold-gradient mb-3">
               {tr('ಬಿಡ್ಡಿಂಗ್ ಶೀಘ್ರದಲ್ಲಿ ಪ್ರಾರಂಭವಾಗುತ್ತದೆ!', 'Live Auction Starting Soon!')}
             </h2>
-            <p className="text-sm sm:text-base text-slate-300 max-w-lg mx-auto">
+            <p className="text-sm sm:text-base text-slate-300 max-w-lg mx-auto mb-7">
               {tr(
                 `${TOURNAMENT.auctionDate} ರಂದು ಸಂಘಟಕರು ಲೈವ್ ಬಿಡ್ಡಿಂಗ್ ಆರಂಭಿಸಿದ ತಕ್ಷಣ ಇಲ್ಲಿ ತಾನಾಗಿಯೇ ಕಾಣಿಸುತ್ತದೆ!`,
                 `Scheduled for ${TOURNAMENT.auctionDateEn}. As soon as the organizer starts the auction, live bids appear here automatically!`
               )}
             </p>
-            <div className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-blue-950/70 border border-blue-400/30 text-xs font-bold text-blue-200">
+
+            {/* Live Countdown Timer to 11-01-2027 5:00 PM IST */}
+            <div className="grid grid-cols-4 gap-2.5 sm:gap-4 max-w-xl mx-auto mb-7">
+              {[
+                { val: pad2(cdDays), kn: 'ದಿನ', en: 'Days' },
+                { val: pad2(cdHours), kn: 'ಗಂಟೆ', en: 'Hours' },
+                { val: pad2(cdMinutes), kn: 'ನಿಮಿಷ', en: 'Minutes' },
+                { val: pad2(cdSeconds), kn: 'ಸೆಕೆಂಡ್', en: 'Seconds' },
+              ].map((item) => (
+                <div
+                  key={item.en}
+                  className="rounded-2xl bg-[#040d28]/90 border border-amber-400/35 py-3.5 sm:py-5 px-2 shadow-lg"
+                >
+                  <div className="font-display text-3xl sm:text-5xl font-black text-amber-300 tabular-nums leading-none">
+                    {item.val}
+                  </div>
+                  <div className="mt-1.5 text-[11px] sm:text-xs font-bold text-slate-300">
+                    {tr(item.kn, item.en)}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-blue-950/70 border border-blue-400/30 text-xs font-bold text-blue-200">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-              <span>{tr('ಲೈವ್ ಅಪ್‌ಡೇಟ್‌ಗಾಗಿ ಕಾಯುತ್ತಿದೆ...', 'Waiting for live broadcast...')}</span>
+              <span>
+                {countdownDiff === 0
+                  ? tr('ಸಂಘಟಕರು ಪ್ರಾರಂಭಿಸುತ್ತಿದ್ದಾರೆ — ಕಾಯಿರಿ...', 'Starting any moment now...')
+                  : tr('ಲೈವ್ ಅಪ್‌ಡೇಟ್‌ಗಾಗಿ ಕಾಯುತ್ತಿದೆ...', 'Waiting for live broadcast...')}
+              </span>
             </div>
           </div>
         ) : tab === 'live' ? (

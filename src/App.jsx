@@ -51,6 +51,7 @@ export default function App() {
   )
   const [currentBid, setCurrentBid] = useState(() => saved?.basePrice || 1000)
   const [leadingTeamId, setLeadingTeamId] = useState(null)
+  const [selectedTeamId, setSelectedTeamId] = useState(null)
   const [bidHistory, setBidHistory] = useState([])
   const [positionFilter, setPositionFilter] = useState('ALL')
   const [soundOn, setSoundOn] = useState(true)
@@ -209,6 +210,7 @@ export default function App() {
       setCurrentPlayerId(playerId)
       setCurrentBid(basePrice)
       setLeadingTeamId(null)
+      setSelectedTeamId(null)
       setBidHistory([])
     },
     [basePrice, clearHammerTimers]
@@ -223,6 +225,7 @@ export default function App() {
     setCurrentPlayerId(firstId)
     setCurrentBid(basePrice)
     setLeadingTeamId(null)
+    setSelectedTeamId(null)
     setBidHistory([])
     setTab('stage')
   }
@@ -240,31 +243,30 @@ export default function App() {
     [players, results, positionFilter]
   )
 
-  // Clicking a team ONLY selects that team (does NOT auto-increase the bid!)
+  // First team click places opening base bid & announces.
+  // Subsequent team clicks ONLY select that team silently — NO announcement & NO bid
+  // until an increment button or exact bid amount is clicked!
   const handleSelectTeam = useCallback(
     (teamId) => {
       clearHammerTimers()
-      setLeadingTeamId(teamId)
-      const team = teams.find((t) => t.id === teamId)
+      setSelectedTeamId(teamId)
       if (bidHistory.length === 0) {
-        // First selection locks team at current base price without increasing
+        const team = teams.find((t) => t.id === teamId)
+        setLeadingTeamId(teamId)
         setCurrentBid(basePrice)
         setBidHistory([{ teamId, amount: basePrice }])
+        playBidSound(soundOn)
         say('bid', { teamName: team?.name || 'Team', amount: basePrice })
-      } else {
-        // Switching leading team keeps exact current amount unchanged!
-        setBidHistory((prev) => [...prev, { teamId, amount: currentBid }])
-        say('bid', { teamName: team?.name || 'Team', amount: currentBid })
       }
-      playBidSound(soundOn)
     },
-    [clearHammerTimers, teams, bidHistory.length, basePrice, currentBid, say, soundOn]
+    [clearHammerTimers, teams, bidHistory.length, basePrice, say, soundOn]
   )
 
-  // Raising/setting an explicit bid cancels any running 1-2-3 call immediately
+  // Raising/setting an explicit bid confirms the bid for that team & announces!
   const handleRaiseBid = useCallback(
     (teamId, amount) => {
       clearHammerTimers()
+      setSelectedTeamId(teamId)
       setBidHistory((prev) => [...prev, { teamId, amount }])
       setLeadingTeamId(teamId)
       setCurrentBid(amount)
@@ -282,10 +284,12 @@ export default function App() {
       const next = prev.slice(0, -1)
       if (next.length === 0) {
         setLeadingTeamId(null)
+        setSelectedTeamId(null)
         setCurrentBid(basePrice)
       } else {
         const last = next[next.length - 1]
         setLeadingTeamId(last.teamId)
+        setSelectedTeamId(last.teamId)
         setCurrentBid(last.amount)
       }
       return next
@@ -623,6 +627,7 @@ export default function App() {
             }}
             currentBid={currentBid}
             leadingTeamId={leadingTeamId}
+            selectedTeamId={selectedTeamId}
             bidHistory={bidHistory}
             positionFilter={positionFilter}
             setPositionFilter={setPositionFilter}

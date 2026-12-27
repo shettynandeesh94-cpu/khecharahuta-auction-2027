@@ -26,6 +26,7 @@ export default function LiveStage({
   setBasePrice,
   currentBid,
   leadingTeamId,
+  selectedTeamId,
   bidHistory,
   positionFilter,
   setPositionFilter,
@@ -51,6 +52,8 @@ export default function LiveStage({
 
   const currentPlayer = players.find((p) => p.id === currentPlayerId) || null
   const leadingTeam = teams.find((t) => t.id === leadingTeamId) || null
+  const targetTeamId = selectedTeamId || leadingTeamId
+  const targetTeam = teams.find((t) => t.id === targetTeamId) || null
 
   const pendingPlayers = players.filter(
     (p) => !results[p.id] && (positionFilter === 'ALL' || p.position === positionFilter)
@@ -117,8 +120,8 @@ export default function LiveStage({
   }
 
   const handleAddIncrement = (inc) => {
-    if (!leadingTeamId || stampState) return
-    const stats = teamStats[leadingTeamId]
+    if (!targetTeamId || stampState) return
+    const stats = teamStats[targetTeamId]
     const nextAmount = currentBid + inc
     if (!stats || nextAmount > stats.maxSafeBid) {
       setBidWarning(
@@ -130,12 +133,12 @@ export default function LiveStage({
       return
     }
     setBidWarning('')
-    onRaiseBid(leadingTeamId, nextAmount)
+    onRaiseBid(targetTeamId, nextAmount)
   }
 
   const handleExactBidSubmit = (e) => {
     e.preventDefault()
-    if (!leadingTeamId || stampState) {
+    if (!targetTeamId || stampState) {
       setBidWarning(tr('ಮೊದಲು ಕೆಳಗಿನಿಂದ ತಂಡವನ್ನು ಆಯ್ಕೆಮಾಡಿ.', 'Please select a team card below first.'))
       return
     }
@@ -149,7 +152,7 @@ export default function LiveStage({
       )
       return
     }
-    const stats = teamStats[leadingTeamId]
+    const stats = teamStats[targetTeamId]
     if (stats && val > stats.maxSafeBid) {
       setBidWarning(
         tr(
@@ -160,7 +163,7 @@ export default function LiveStage({
       return
     }
     setBidWarning('')
-    onRaiseBid(leadingTeamId, val)
+    onRaiseBid(targetTeamId, val)
     setExactBidInput('')
   }
 
@@ -463,13 +466,15 @@ export default function LiveStage({
               <div className="space-y-2.5 no-print">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs font-bold text-slate-400 mr-1">
-                    {tr('ಮೊತ್ತ ಹೆಚ್ಚಿಸಿ:', 'Increase Bid:')}
+                    {targetTeam
+                      ? tr(`${targetTeam.name} ಗೆ ಮೊತ್ತ:`, `Bid for ${targetTeam.name}:`)
+                      : tr('ಮೊತ್ತ ಹೆಚ್ಚಿಸಿ:', 'Increase Bid:')}
                   </span>
                   {[500, 1000, 2000, 5000].map((inc) => (
                     <button
                       key={inc}
                       type="button"
-                      disabled={!leadingTeamId}
+                      disabled={!targetTeamId}
                       onClick={() => handleAddIncrement(inc)}
                       className="px-3.5 py-2 rounded-xl bg-amber-400/18 hover:bg-amber-400/35 border border-amber-400/45 text-amber-200 font-extrabold text-sm cursor-pointer disabled:opacity-35"
                     >
@@ -496,7 +501,7 @@ export default function LiveStage({
                   />
                   <button
                     type="submit"
-                    disabled={!leadingTeamId || !exactBidInput}
+                    disabled={!targetTeamId || !exactBidInput}
                     className="btn-gold px-5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold cursor-pointer disabled:opacity-35"
                   >
                     {tr('ಮೊತ್ತ ನಿಗದಿಪಡಿಸಿ', 'Set Bid Amount')}
@@ -626,6 +631,7 @@ export default function LiveStage({
                     maxSafeBid: team.purse,
                   }
                   const isLeading = leadingTeamId === team.id
+                  const isSelected = selectedTeamId === team.id && !isLeading
                   const isFull = st.spotsLeft <= 0
 
                   return (
@@ -635,11 +641,19 @@ export default function LiveStage({
                       disabled={isFull || Boolean(stampState)}
                       onClick={() => handleTeamSelect(team)}
                       className={`text-left p-3 rounded-2xl border-2 transition-all cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
-                        isLeading ? 'scale-[1.03] shadow-xl' : 'hover:-translate-y-0.5'
+                        isLeading || isSelected ? 'scale-[1.03] shadow-xl' : 'hover:-translate-y-0.5'
                       }`}
                       style={{
-                        borderColor: isLeading ? team.color : 'rgba(255,255,255,0.14)',
-                        backgroundColor: isLeading ? `${team.color}2e` : 'rgba(4,14,41,0.88)',
+                        borderColor: isLeading
+                          ? team.color
+                          : isSelected
+                          ? '#facc15'
+                          : 'rgba(255,255,255,0.14)',
+                        backgroundColor: isLeading
+                          ? `${team.color}2e`
+                          : isSelected
+                          ? 'rgba(250, 204, 21, 0.14)'
+                          : 'rgba(4,14,41,0.88)',
                       }}
                     >
                       <div className="flex items-center gap-2 mb-1">
@@ -660,11 +674,21 @@ export default function LiveStage({
                         <span>
                           {st.boughtCount}/{team.maxPlayers}
                         </span>
-                        <span className={isLeading ? 'text-emerald-300 font-extrabold' : ''}>
+                        <span
+                          className={
+                            isLeading
+                              ? 'text-emerald-300 font-extrabold'
+                              : isSelected
+                              ? 'text-amber-300 font-extrabold'
+                              : ''
+                          }
+                        >
                           {isFull
                             ? tr('ಪೂರ್ಣ', 'FULL')
                             : isLeading
-                            ? tr('ಆಯ್ಕೆಯಾಗಿದೆ ✓', 'SELECTED ✓')
+                            ? tr('ಮುನ್ನಡೆ ✓', 'LEADING ✓')
+                            : isSelected
+                            ? tr('ಮೊತ್ತ ಒತ್ತಿ →', 'SET AMOUNT →')
                             : tr('ಆಯ್ಕೆಮಾಡಿ', 'Select')}
                         </span>
                       </div>

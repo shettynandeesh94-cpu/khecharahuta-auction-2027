@@ -1,0 +1,678 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Gavel, Users, ListChecks, Trophy, Database, Volume2, VolumeX, Languages, Mic, LogOut } from 'lucide-react'
+import { DEFAULT_TEAMS, SAMPLE_PLAYERS, TOURNAMENT } from './config'
+import { useLang } from './context/LanguageContext'
+import { supabase, isSupabaseConfigured } from './lib/supabase'
+import { playBidSound, playSoldSound, playUnsoldSound, playGavelTap } from './lib/sound'
+import { buildAnnouncementText, speakAuctionLine, stopSpeaking } from './lib/voice'
+import LiveStage from './components/LiveStage'
+import TeamsView from './components/TeamsView'
+import QueueView from './components/QueueView'
+import ResultsView from './components/ResultsView'
+import SyncModal from './components/SyncModal'
+import VoiceSettingsModal from './components/VoiceSettingsModal'
+import ConfettiBurst from './components/ConfettiBurst'
+import AuctionLoginGate from './components/AuctionLoginGate'
+
+const STATE_KEY = 'khecharahuta_auction_arena_state_v1'
+const VOICE_KEY = 'khecharahuta_auction_voice_v1'
+
+function loadSavedState() {
+  try {
+    const raw = localStorage.getItem(STATE_KEY)
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
+function loadVoiceSettings() {
+  try {
+    const raw = localStorage.getItem(VOICE_KEY)
+    if (raw) return JSON.parse(raw)
+  } catch {
+    // ignore
+  }
+  return { enabled: true, voiceLang: 'en', voiceURI: '', rate: 1.0 }
+}
+
+export default function App() {
+  const { lang, setLang, tr } = useLang()
+  const saved = useMemo(() => loadSavedState(), [])
+
+  const [tab, setTab] = useState('stage')
+  const [players, setPlayers] = useState(() => saved?.players || SAMPLE_PLAYERS)
+  const [source, setSource] = useState(() => saved?.source || 'demo')
+  const [teams, setTeams] = useState(() => saved?.teams || DEFAULT_TEAMS)
+  const [results, setResults] = useState(() => saved?.results || {})
+  const [basePrice, setBasePrice] = useState(() => saved?.basePrice || 100)
+  const [currentPlayerId, setCurrentPlayerId] = useState(
+    () => saved?.currentPlayerId || SAMPLE_PLAYERS[0]?.id || null
+  )
+  const [currentBid, setCurrentBid] = useState(() => saved?.basePrice || 100)
+  const [leadingTeamId, setLeadingTeamId] = useState(null)
+  const [bidHistory, setBidHistory] = useState([])
+  const [positionFilter, setPositionFilter] = useState('ALL')
+  const [soundOn, setSoundOn] = useState(true)
+  const [voiceSettings, setVoiceSettings] = useState(() => loadVoiceSettings())
+  const [voiceModalOpen, setVoiceModalOpen] = useState(false)
+  const [syncOpen, setSyncOpen] = useState(false)
+  const [stampState, setStampState] = useState(null)
+  const [confettiKey, setConfettiKey] = useState(0)
+  const [hammerCallStep, setHammerCallStep] = useState(null) // null | 1 | 2 | 3
+
+  // Strict Organizer-Only Login Gate (sessionStorage — locks automatically when tab closes!)
+  const [checkingAuth, setCheckingAuth] = useState(true)
+  const [authEmail, setAuthEmail] = useState('')
+
+  useEffect(() => {
+    let active = true
+    ;(async () => {
+      if (!isSupabaseConfigured || !supabase) {
+        if (active) setCheckingAuth(false)
+        return
+      }
+      try {
+        const { data } = await supabase.auth.getSession()
+        if (active) {
+          setAuthEmail(data?.session?.user?.email || '')
+        }
+      } finally {
+        if (active) setCheckingAuth(false)
+      }
+    })()
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const handleLogout = async () => {
+    clearHammerTimers()
+    stopSpeaking()
+    if (supabase) {
+      await supabase.auth.signOut().catch(() => {})
+    }
+    setAuthEmail('')
+  }
+
+  const hammerTimersRef = useRef([])
+  const skipFirstAnnounceRef = useRef(true)
+
+  const clearHammerTimers = useCallback(() => {
+    hammerTimersRef.current.forEach((id) => clearTimeout(id))
+    hammerTimersRef.current = []
+    setHammerCallStep(null)
+  }, [])
+
+  // Persist auction state locally (never touches Supabase!)
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STATE_KEY,
+        JSON.stringify({ players, source, teams, results, basePrice, currentPlayerId })
+      )
+    } catch {
+      // ignore
+    }
+  }, [players, source, teams, results, basePrice, currentPlayerId])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(VOICE_KEY, JSON.stringify(voiceSettings))
+    } catch {
+      // ignore
+    }
+  }, [voiceSettings])
+
+  // Speak helper
+  const say = useCallback(
+    (type, payload) => {
+      if (!soundOn || !voiceSettings.enabled) return
+      const text = buildAnnouncementText(type, payload, voiceSettings.voiceLang)
+      speakAuctionLine({
+        text,
+        lang: voiceSettings.voiceLang,
+        enabled: true,
+        rate: voiceSettings.rate,
+        voiceURI: voiceSettings.voiceURI,
+        interrupt: true,
+      })
+    },
+    [soundOn, voiceSettings]
+  )
+
+  const announceCurrentPlayer = useCallback(
+    (playerIdOverride) => {
+      const targetId = playerIdOverride ?? currentPlayerId
+      const p = players.find((item) => item.id === targetId)
+      if (!p) return
+      say('player', {
+        full_name: p.full_name,
+        position: p.position,
+        village: p.village,
+        basePrice,
+      })
+    },
+    [currentPlayerId, players, basePrice, say]
+  )
+
+  // Auto-announce when switching to a new player (skip initial cold load to respect autoplay rules)
+  useEffect(() => {
+    if (skipFirstAnnounceRef.current) {
+      skipFirstAnnounceRef.current = false
+      return
+    }
+    if (tab === 'stage' && currentPlayerId) {
+      announceCurrentPlayer(currentPlayerId)
+    }
+  }, [currentPlayerId])
+
+  // Cleanup timers on unmount
+  useEffect(() => {
+    return () => {
+      clearHammerTimers()
+      stopSpeaking()
+    }
+  }, [clearHammerTimers])
+
+  // Compute remaining purse, spent, spotsLeft, and maxSafeBid for every team
+  const teamStats = useMemo(() => {
+    const map = {}
+    for (const team of teams) {
+      const bought = Object.values(results).filter((r) => r.status === 'sold' && r.teamId === team.id)
+      const spent = bought.reduce((sum, r) => sum + Number(r.amount || 0), 0)
+      const remainingPurse = Math.max(0, Number(team.purse) - spent)
+      const spotsLeft = Math.max(0, Number(team.maxPlayers) - bought.length)
+      const reserve = Math.max(0, spotsLeft - 1) * basePrice
+      const maxSafeBid = spotsLeft > 0 ? Math.max(0, remainingPurse - reserve) : 0
+      map[team.id] = {
+        boughtCount: bought.length,
+        spent,
+        remainingPurse,
+        spotsLeft,
+        maxSafeBid,
+      }
+    }
+    return map
+  }, [teams, results, basePrice])
+
+  const resetStageBid = useCallback(
+    (playerId) => {
+      clearHammerTimers()
+      setCurrentPlayerId(playerId)
+      setCurrentBid(basePrice)
+      setLeadingTeamId(null)
+      setBidHistory([])
+    },
+    [basePrice, clearHammerTimers]
+  )
+
+  const handleLoadPlayers = (newPlayers, newSource) => {
+    clearHammerTimers()
+    setPlayers(newPlayers)
+    setSource(newSource)
+    setResults({})
+    const firstId = newPlayers[0]?.id || null
+    setCurrentPlayerId(firstId)
+    setCurrentBid(basePrice)
+    setLeadingTeamId(null)
+    setBidHistory([])
+    setTab('stage')
+  }
+
+  const pickNextPending = useCallback(
+    (excludeId) => {
+      const candidates = players.filter(
+        (p) =>
+          !results[p.id] &&
+          p.id !== excludeId &&
+          (positionFilter === 'ALL' || p.position === positionFilter)
+      )
+      return candidates[0]?.id || null
+    },
+    [players, results, positionFilter]
+  )
+
+  // Raising a bid cancels any running 1-2-3 call immediately (just like IPL!)
+  const handleRaiseBid = useCallback(
+    (teamId, amount) => {
+      clearHammerTimers()
+      setBidHistory((prev) => [...prev, { teamId, amount }])
+      setLeadingTeamId(teamId)
+      setCurrentBid(amount)
+      playBidSound(soundOn)
+      const team = teams.find((t) => t.id === teamId)
+      say('bid', { teamName: team?.name || 'Team', amount })
+    },
+    [soundOn, teams, say, clearHammerTimers]
+  )
+
+  const handleUndoBid = useCallback(() => {
+    clearHammerTimers()
+    setBidHistory((prev) => {
+      if (prev.length === 0) return prev
+      const next = prev.slice(0, -1)
+      if (next.length === 0) {
+        setLeadingTeamId(null)
+        setCurrentBid(basePrice)
+      } else {
+        const last = next[next.length - 1]
+        setLeadingTeamId(last.teamId)
+        setCurrentBid(last.amount)
+      }
+      return next
+    })
+  }, [basePrice, clearHammerTimers])
+
+  const handleSell = useCallback(() => {
+    if (!currentPlayerId || !leadingTeamId) return
+    clearHammerTimers()
+    const team = teams.find((t) => t.id === leadingTeamId)
+    const player = players.find((p) => p.id === currentPlayerId)
+    const soldAmt = currentBid
+    setStampState({ type: 'sold', teamName: team?.name || '', amount: soldAmt })
+    setConfettiKey(Date.now())
+    playSoldSound(soundOn)
+    say('sold', {
+      full_name: player?.full_name || 'Player',
+      teamName: team?.name || 'Team',
+      amount: soldAmt,
+    })
+
+    setResults((prev) => ({
+      ...prev,
+      [currentPlayerId]: {
+        status: 'sold',
+        teamId: leadingTeamId,
+        amount: soldAmt,
+        at: new Date().toISOString(),
+      },
+    }))
+
+    setTimeout(() => {
+      setStampState(null)
+      const nextId =
+        players.find(
+          (p) =>
+            p.id !== currentPlayerId &&
+            !results[p.id] &&
+            (positionFilter === 'ALL' || p.position === positionFilter)
+        )?.id || null
+      resetStageBid(nextId)
+    }, 3200)
+  }, [
+    currentPlayerId,
+    leadingTeamId,
+    teams,
+    players,
+    currentBid,
+    soundOn,
+    results,
+    positionFilter,
+    resetStageBid,
+    clearHammerTimers,
+    say,
+  ])
+
+  // DRAMATIC IPL 3-CALL HAMMER ("Going Once... Going Twice... Final Call... SOLD!")
+  const handleStartHammerCalls = useCallback(() => {
+    if (!currentPlayerId || !leadingTeamId || stampState) return
+    clearHammerTimers()
+    const team = teams.find((t) => t.id === leadingTeamId)
+    const teamName = team?.name || 'Team'
+    const amount = currentBid
+
+    // Call 1 immediately
+    setHammerCallStep(1)
+    playGavelTap(soundOn, 1)
+    say('call', { step: 1, teamName, amount })
+
+    // Call 2 after 2.7s
+    const t2 = setTimeout(() => {
+      setHammerCallStep(2)
+      playGavelTap(soundOn, 2)
+      say('call', { step: 2, teamName, amount })
+    }, 2700)
+
+    // Call 3 after 5.4s
+    const t3 = setTimeout(() => {
+      setHammerCallStep(3)
+      playGavelTap(soundOn, 3)
+      say('call', { step: 3, teamName, amount })
+    }, 5400)
+
+    // Auto-SOLD after 8.6s if no team interrupts!
+    const tSell = setTimeout(() => {
+      handleSell()
+    }, 8600)
+
+    hammerTimersRef.current = [t2, t3, tSell]
+  }, [
+    currentPlayerId,
+    leadingTeamId,
+    stampState,
+    teams,
+    currentBid,
+    soundOn,
+    say,
+    clearHammerTimers,
+    handleSell,
+  ])
+
+  const handleUnsold = useCallback(() => {
+    if (!currentPlayerId) return
+    clearHammerTimers()
+    const player = players.find((p) => p.id === currentPlayerId)
+    setStampState({ type: 'unsold' })
+    playUnsoldSound(soundOn)
+    say('unsold', { full_name: player?.full_name || 'Player' })
+
+    setResults((prev) => ({
+      ...prev,
+      [currentPlayerId]: { status: 'unsold', at: new Date().toISOString() },
+    }))
+
+    setTimeout(() => {
+      setStampState(null)
+      const nextId =
+        players.find(
+          (p) =>
+            p.id !== currentPlayerId &&
+            !results[p.id] &&
+            (positionFilter === 'ALL' || p.position === positionFilter)
+        )?.id || null
+      resetStageBid(nextId)
+    }, 2400)
+  }, [
+    currentPlayerId,
+    players,
+    soundOn,
+    results,
+    positionFilter,
+    resetStageBid,
+    clearHammerTimers,
+    say,
+  ])
+
+  const handleRandomPick = useCallback(() => {
+    const candidates = players.filter(
+      (p) => !results[p.id] && (positionFilter === 'ALL' || p.position === positionFilter)
+    )
+    if (candidates.length === 0) return
+    const pick = candidates[Math.floor(Math.random() * candidates.length)]
+    resetStageBid(pick.id)
+  }, [players, results, positionFilter, resetStageBid])
+
+  const handleNextPending = useCallback(() => {
+    const nextId = pickNextPending(currentPlayerId)
+    if (nextId) resetStageBid(nextId)
+  }, [pickNextPending, currentPlayerId, resetStageBid])
+
+  const handleReAuctionUnsold = () => {
+    const nextResults = { ...results }
+    let firstUnsold = null
+    for (const p of players) {
+      if (nextResults[p.id]?.status === 'unsold') {
+        delete nextResults[p.id]
+        if (!firstUnsold) firstUnsold = p.id
+      }
+    }
+    setResults(nextResults)
+    if (firstUnsold) {
+      resetStageBid(firstUnsold)
+      setTab('stage')
+    }
+  }
+
+  // Gate the ENTIRE Auction Arena behind Organizer Email & Password login
+  if (checkingAuth) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#03091d] text-amber-300 font-bold text-sm">
+        {tr('ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ...', 'Checking access...')}
+      </div>
+    )
+  }
+
+  if (!authEmail) {
+    return <AuctionLoginGate onAuthenticated={(email) => setAuthEmail(email)} />
+  }
+
+  return (
+    <div className="min-h-screen flex flex-col">
+      <ConfettiBurst triggerKey={confettiKey} />
+
+      {/* Top Broadcast Header */}
+      <header className="sticky top-0 z-40 bg-[#040c24]/92 backdrop-blur-xl border-b border-amber-400/25 no-print">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-300 to-amber-600 flex items-center justify-center shadow-lg shrink-0">
+              <Gavel className="w-5 h-5 text-slate-950" />
+            </div>
+            <div className="leading-tight">
+              <div className="font-display text-lg sm:text-xl font-extrabold text-gold-gradient">
+                {tr(TOURNAMENT.title, TOURNAMENT.titleEn)} {TOURNAMENT.year} —{' '}
+                {tr('ಲೈವ್ ಬಿಡ್ಡಿಂಗ್', 'LIVE AUCTION')}
+              </div>
+              <div className="text-[11px] font-semibold flex items-center gap-2">
+                <span className="text-blue-200/85">
+                  {tr(TOURNAMENT.organizer, TOURNAMENT.organizerEn)}
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                    source === 'supabase'
+                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                      : source === 'pptx'
+                      ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/40'
+                      : 'bg-amber-400/18 text-amber-200 border border-amber-400/35'
+                  }`}
+                >
+                  {source === 'supabase'
+                    ? tr('ಲೈವ್ Supabase', 'LIVE DB')
+                    : source === 'pptx'
+                    ? tr('PPT ಆಟಗಾರರು', 'PPTX DECK')
+                    : tr('ಡೆಮೋ ಅಭ್ಯಾಸ ಮೋಡ್', 'PRACTICE DEMO')}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {/* Language toggle */}
+            <div className="inline-flex items-center p-0.5 rounded-xl bg-white/8 border border-amber-400/30">
+              <Languages className="hidden sm:block w-3.5 h-3.5 text-amber-300 ml-1.5 mr-1" />
+              <button
+                type="button"
+                onClick={() => setLang('kn')}
+                className={`px-2 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${
+                  lang === 'kn' ? 'bg-amber-400 text-slate-950' : 'text-slate-200'
+                }`}
+              >
+                ಕನ್ನಡ
+              </button>
+              <button
+                type="button"
+                onClick={() => setLang('en')}
+                className={`px-2 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${
+                  lang === 'en' ? 'bg-amber-400 text-slate-950' : 'text-slate-200'
+                }`}
+              >
+                EN
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setVoiceModalOpen(true)}
+              title={tr('ಧ್ವನಿ ಅನೌನ್ಸರ್ ಸೆಟ್ಟಿಂಗ್ಸ್', 'Voice Auctioneer Settings')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border text-xs font-extrabold cursor-pointer ${
+                voiceSettings.enabled && soundOn
+                  ? 'bg-emerald-500/20 border-emerald-400/45 text-emerald-300'
+                  : 'bg-white/8 border-white/15 text-slate-400'
+              }`}
+            >
+              <Mic className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{tr('ಧ್ವನಿ', 'Voice')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSoundOn((s) => {
+                  if (s) stopSpeaking()
+                  return !s
+                })
+              }}
+              title={tr('ಶಬ್ದ', 'Sound')}
+              className="p-2 rounded-xl bg-white/8 hover:bg-white/15 border border-white/15 text-amber-300 cursor-pointer"
+            >
+              {soundOn ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4 text-slate-400" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSyncOpen(true)}
+              className="btn-gold inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold cursor-pointer"
+            >
+              <Database className="w-3.5 h-3.5" />
+              <span>{tr('ಆಟಗಾರರ ಲೋಡ್', 'Load Players')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              title={authEmail ? `${tr('ಲಾಗೌಟ್', 'Logout')} (${authEmail})` : tr('ಲಾಗೌಟ್', 'Logout')}
+              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-white/8 hover:bg-rose-500/25 border border-white/15 text-xs font-bold text-slate-200 hover:text-rose-200 cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+              <span className="hidden md:inline">{tr('ಲಾಗೌಟ್', 'Logout')}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Navigation Tabs */}
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 pb-2.5 flex gap-2 overflow-x-auto">
+          {[
+            { id: 'stage', icon: Gavel, kn: 'ಲೈವ್ ವೇದಿಕೆ', en: 'Live Stage' },
+            { id: 'teams', icon: Users, kn: `ತಂಡಗಳು (${teams.length})`, en: `Teams (${teams.length})` },
+            { id: 'queue', icon: ListChecks, kn: `ಆಟಗಾರರು (${players.length})`, en: `Players (${players.length})` },
+            { id: 'results', icon: Trophy, kn: 'ಫಲಿತಾಂಶ', en: 'Results' },
+          ].map((item) => {
+            const Icon = item.icon
+            const active = tab === item.id
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold whitespace-nowrap cursor-pointer transition-all ${
+                  active
+                    ? 'bg-amber-400 text-slate-950 shadow'
+                    : 'bg-white/6 hover:bg-white/12 text-slate-200 border border-white/10'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                <span>{tr(item.kn, item.en)}</span>
+              </button>
+            )
+          })}
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-5 sm:py-6">
+        {tab === 'stage' && (
+          <LiveStage
+            players={players}
+            teams={teams}
+            results={results}
+            teamStats={teamStats}
+            currentPlayerId={currentPlayerId}
+            basePrice={basePrice}
+            setBasePrice={(bp) => {
+              setBasePrice(bp)
+              if (!leadingTeamId) setCurrentBid(bp)
+            }}
+            currentBid={currentBid}
+            leadingTeamId={leadingTeamId}
+            bidHistory={bidHistory}
+            positionFilter={positionFilter}
+            setPositionFilter={setPositionFilter}
+            stampState={stampState}
+            hammerCallStep={hammerCallStep}
+            onSelectPlayer={(id) => resetStageBid(id)}
+            onRaiseBid={handleRaiseBid}
+            onUndoBid={handleUndoBid}
+            onSell={handleSell}
+            onUnsold={handleUnsold}
+            onRandomPick={handleRandomPick}
+            onNextPending={handleNextPending}
+            onAnnouncePlayer={() => announceCurrentPlayer()}
+            onStartHammerCalls={handleStartHammerCalls}
+            onCancelHammerCalls={() => {
+              clearHammerTimers()
+              stopSpeaking()
+            }}
+          />
+        )}
+
+        {tab === 'teams' && (
+          <TeamsView
+            teams={teams}
+            players={players}
+            results={results}
+            teamStats={teamStats}
+            onAddTeam={(t) => setTeams((prev) => [...prev, t])}
+            onUpdateTeam={(id, patch) =>
+              setTeams((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)))
+            }
+            onDeleteTeam={(id) => setTeams((prev) => prev.filter((t) => t.id !== id))}
+          />
+        )}
+
+        {tab === 'queue' && (
+          <QueueView
+            players={players}
+            teams={teams}
+            results={results}
+            onSendToStage={(id) => {
+              resetStageBid(id)
+              setTab('stage')
+            }}
+            onReAuctionUnsold={handleReAuctionUnsold}
+          />
+        )}
+
+        {tab === 'results' && (
+          <ResultsView
+            players={players}
+            teams={teams}
+            results={results}
+            teamStats={teamStats}
+            onResetAuction={() => {
+              clearHammerTimers()
+              stopSpeaking()
+              setResults({})
+              resetStageBid(players[0]?.id || null)
+              setTab('stage')
+            }}
+          />
+        )}
+      </main>
+
+      <footer className="border-t border-white/10 py-4 text-center text-[11px] text-slate-500 no-print">
+        {tr(
+          'ಸ್ಥಳೀಯ (Localhost) ಬಿಡ್ಡಿಂಗ್ ಅರೀನಾ — ನೋಂದಣಿ ವೆಬ್‌ಸೈಟ್‌ಗೆ ಯಾವುದೇ ಬದಲಾವಣೆ ಆಗುವುದಿಲ್ಲ.',
+          'Localhost Bidding Arena — Live registration website is completely untouched.'
+        )}
+      </footer>
+
+      <SyncModal open={syncOpen} onClose={() => setSyncOpen(false)} onLoadPlayers={handleLoadPlayers} />
+      <VoiceSettingsModal
+        open={voiceModalOpen}
+        onClose={() => setVoiceModalOpen(false)}
+        settings={voiceSettings}
+        onChange={setVoiceSettings}
+      />
+    </div>
+  )
+}

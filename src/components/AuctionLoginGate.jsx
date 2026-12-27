@@ -1,10 +1,10 @@
 import { useState } from 'react'
-import { Lock, Gavel, AlertCircle, Languages } from 'lucide-react'
+import { Lock, Gavel, AlertCircle, Languages, ArrowLeft } from 'lucide-react'
 import { TOURNAMENT } from '../config'
 import { useLang } from '../context/LanguageContext'
 import { supabase, isSupabaseConfigured } from '../lib/supabase'
 
-export default function AuctionLoginGate({ onAuthenticated }) {
+export default function AuctionLoginGate({ onAuthenticated, onBack }) {
   const { lang, setLang, tr } = useLang()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -139,6 +139,17 @@ export default function AuctionLoginGate({ onAuthenticated }) {
             'Requires your existing Supabase organizer email and password.'
           )}
         </p>
+
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            className="mt-4 w-full py-2.5 rounded-xl bg-white/6 hover:bg-white/12 border border-white/15 text-xs font-bold text-blue-200 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>{tr('ಲೈವ್ ವೀಕ್ಷಣೆಗೆ ಹಿಂತಿರುಗಿ', 'Back to Live Viewer')}</span>
+          </button>
+        )}
       </div>
     </div>
   )

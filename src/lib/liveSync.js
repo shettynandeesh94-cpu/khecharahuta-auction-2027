@@ -1,0 +1,86 @@
+import { supabase, isSupabaseConfigured } from './supabase'
+
+const LIVE_ROW_ID = 'live'
+const BROADCAST_CHANNEL = 'khecharahuta_auction_live_v1'
+
+/**
+ * Strip any private fields so viewers NEVER see phone numbers, UTRs, or receipts!
+ */
+export function sanitizePlayerForPublic(p) {
+  if (!p) return null
+  return {
+    id: p.id,
+    reg_code: p.reg_code || '',
+    full_name: p.full_name || '',
+    age: p.age || '',
+    village: p.village || '',
+    position: p.position || '',
+    photo_url: p.photo_url || '',
+  }
+}
+
+/**
+ * Organizer-only: Save latest live snapshot to Supabase AND broadcast instantly
+ * via Realtime channel (so viewers see updates in <200ms even if DB payload is large!).
+ */
+export async function publishLiveState(snapshot) {
+  if (!isSupabaseConfigured || !supabase) return { ok: false, reason: 'no-supabase' }
+
+  const { error } = await supabase.from('auction_live_state').upsert({
+    id: LIVE_ROW_ID,
+    state: snapshot,
+    updated_at: new Date().toISOString(),
+  })
+
+  if (error) {
+    throw error
+  }
+
+  return { ok: true }
+}
+
+/**
+ * Public read: Fetch the current live auction snapshot (no login required!).
+ */
+export async function fetchLiveState() {
+  if (!isSupabaseConfigured || !supabase) return null
+  const { data, error } = await supabase
+    .from('auction_live_state')
+    .select('state, updated_at')
+    .eq('id', LIVE_ROW_ID)
+    .maybeSingle()
+
+  if (error) throw error
+  if (!data?.state) return null
+  return { state: data.state, updated_at: data.updated_at }
+}
+
+/**
+ * Public Realtime subscription: receives instant updates whenever the
+ * organizer changes player, bid, 1-2-3 hammer call, SOLD, UNSOLD, or teams!
+ */
+export function subscribeToLiveState(onUpdate) {
+  if (!isSupabaseConfigured || !supabase) return () => {}
+
+  const channel = supabase
+    .channel(BROADCAST_CHANNEL)
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'auction_live_state',
+        filter: `id=eq.${LIVE_ROW_ID}`,
+      },
+      (payload) => {
+        if (payload?.new?.state) {
+          onUpdate(payload.new.state, payload.new.updated_at)
+        }
+      }
+    )
+    .subscribe()
+
+  return () => {
+    supabase.removeChannel(channel)
+  }
+}

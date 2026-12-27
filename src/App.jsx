@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Gavel, Users, ListChecks, Trophy, Database, Volume2, VolumeX, Languages, Mic, LogOut } from 'lucide-react'
+import { Gavel, Users, ListChecks, Trophy, Database, Volume2, VolumeX, Languages, Mic, LogOut, Radio } from 'lucide-react'
 import { DEFAULT_TEAMS, SAMPLE_PLAYERS, TOURNAMENT } from './config'
 import { useLang } from './context/LanguageContext'
 import { supabase, isSupabaseConfigured } from './lib/supabase'
 import { playBidSound, playSoldSound, playUnsoldSound, playGavelTap } from './lib/sound'
 import { buildAnnouncementText, speakAuctionLineAsync, stopSpeaking } from './lib/voice'
+import {
+  fetchLiveState,
+  publishLiveState,
+  sanitizePlayerForPublic,
+  subscribeToLiveState,
+} from './lib/liveSync'
 import LiveStage from './components/LiveStage'
 import TeamsView from './components/TeamsView'
 import QueueView from './components/QueueView'
@@ -13,6 +19,7 @@ import SyncModal from './components/SyncModal'
 import VoiceSettingsModal from './components/VoiceSettingsModal'
 import ConfettiBurst from './components/ConfettiBurst'
 import AuctionLoginGate from './components/AuctionLoginGate'
+import ViewerBroadcast from './components/ViewerBroadcast'
 
 const STATE_KEY = 'khecharahuta_auction_arena_state_v2'
 const VOICE_KEY = 'khecharahuta_auction_voice_v1'
@@ -40,6 +47,20 @@ export default function App() {
   const { lang, setLang, tr } = useLang()
   const saved = useMemo(() => loadSavedState(), [])
 
+  // Auth / mode state: EVERYONE sees ViewerBroadcast by default; only Organizer logs in to operate!
+  const [checkingAuth, setCheckingAuth] = useState(true)
+  const [authEmail, setAuthEmail] = useState('')
+  const [showLoginModal, setShowLoginModal] = useState(false)
+
+  // Public live broadcast state (received by viewers via Supabase Realtime!)
+  const [viewerLiveState, setViewerLiveState] = useState(null)
+  const [viewerUpdatedAt, setViewerUpdatedAt] = useState('')
+  const [viewerLoading, setViewerLoading] = useState(true)
+
+  // Operator broadcast sync status indicator
+  const [broadcastStatus, setBroadcastStatus] = useState('idle') // 'idle' | 'live' | 'error'
+  const [lastEvent, setLastEvent] = useState(null)
+
   const [tab, setTab] = useState('stage')
   const [players, setPlayers] = useState(() => saved?.players || SAMPLE_PLAYERS)
   const [source, setSource] = useState(() => saved?.source || 'demo')
@@ -62,10 +83,10 @@ export default function App() {
   const [confettiKey, setConfettiKey] = useState(0)
   const [hammerCallStep, setHammerCallStep] = useState(null) // null | 1 | 2 | 3
 
-  // Strict Organizer-Only Login Gate (sessionStorage — locks automatically when tab closes!)
-  const [checkingAuth, setCheckingAuth] = useState(true)
-  const [authEmail, setAuthEmail] = useState('')
+  const hammerTimersRef = useRef([])
+  const skipFirstAnnounceRef = useRef(true)
 
+  // Check existing organizer session (sessionStorage — tab-only)
   useEffect(() => {
     let active = true
     ;(async () => {
@@ -87,17 +108,91 @@ export default function App() {
     }
   }, [])
 
-  const handleLogout = async () => {
-    clearHammerTimers()
-    stopSpeaking()
-    if (supabase) {
-      await supabase.auth.signOut().catch(() => {})
-    }
-    setAuthEmail('')
-  }
+  // Subscribe PUBLIC VIEWERS to live Supabase broadcast + safety poll every 4s
+  useEffect(() => {
+    if (authEmail) return // operator drives the state locally and broadcasts out
+    let active = true
 
-  const hammerTimersRef = useRef([])
-  const skipFirstAnnounceRef = useRef(true)
+    const loadNow = async () => {
+      try {
+        const res = await fetchLiveState()
+        if (active && res) {
+          setViewerLiveState(res.state)
+          setViewerUpdatedAt(res.updated_at || '')
+        }
+      } catch {
+        // table may not be created yet — keep clean waiting screen
+      } finally {
+        if (active) setViewerLoading(false)
+      }
+    }
+
+    loadNow()
+    const unsubscribe = subscribeToLiveState((state, updatedAt) => {
+      if (!active) return
+      setViewerLiveState(state)
+      setViewerUpdatedAt(updatedAt || new Date().toISOString())
+      setViewerLoading(false)
+    })
+
+    const pollId = setInterval(loadNow, 4000)
+
+    return () => {
+      active = false
+      unsubscribe()
+      clearInterval(pollId)
+    }
+  }, [authEmail])
+
+  const emitEvent = useCallback((type, payload) => {
+    setLastEvent({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, type, payload })
+  }, [])
+
+  // Auto-broadcast Operator state to ALL live viewers (strictly sanitized — zero phone/UTR!)
+  useEffect(() => {
+    if (!authEmail || !isSupabaseConfigured || !supabase) return
+    const timer = setTimeout(async () => {
+      try {
+        const snapshot = {
+          players: players.map(sanitizePlayerForPublic).filter(Boolean),
+          teams: teams.map((t) => ({
+            id: t.id,
+            name: t.name,
+            color: t.color,
+            purse: t.purse,
+            maxPlayers: t.maxPlayers,
+          })),
+          results,
+          basePrice,
+          currentPlayerId,
+          currentBid,
+          leadingTeamId,
+          bidHistory: bidHistory.slice(-12),
+          stampState,
+          hammerCallStep,
+          lastEvent,
+        }
+        await publishLiveState(snapshot)
+        setBroadcastStatus('live')
+      } catch {
+        setBroadcastStatus('error')
+      }
+    }, 120)
+    return () => clearTimeout(timer)
+  }, [
+    authEmail,
+    players,
+    teams,
+    results,
+    basePrice,
+    currentPlayerId,
+    currentBid,
+    leadingTeamId,
+    bidHistory,
+    stampState,
+    hammerCallStep,
+    lastEvent,
+  ])
 
   const clearHammerTimers = useCallback(() => {
     hammerTimersRef.current.forEach((item) => {
@@ -108,17 +203,18 @@ export default function App() {
     setHammerCallStep(null)
   }, [])
 
-  // Persist auction state locally (never touches Supabase!)
+  // Persist operator auction state locally
   useEffect(() => {
+    if (!authEmail) return
     try {
       localStorage.setItem(
         STATE_KEY,
         JSON.stringify({ players, source, teams, results, basePrice, currentPlayerId })
       )
     } catch {
-      // ignore
+      // ignore storage quota errors
     }
-  }, [players, source, teams, results, basePrice, currentPlayerId])
+  }, [authEmail, players, source, teams, results, basePrice, currentPlayerId])
 
   useEffect(() => {
     try {
@@ -128,7 +224,17 @@ export default function App() {
     }
   }, [voiceSettings])
 
-  // Speak helper — returns a Promise that resolves ONLY when the full sentence finishes!
+  const handleLogout = async () => {
+    clearHammerTimers()
+    stopSpeaking()
+    if (supabase) {
+      await supabase.auth.signOut().catch(() => {})
+    }
+    setAuthEmail('')
+    setShowLoginModal(false)
+  }
+
+  // Speak helper — returns a Promise that resolves ONLY when full sentence finishes!
   const sayAsync = useCallback(
     (type, payload) => {
       if (!soundOn || !voiceSettings.enabled) return Promise.resolve(false)
@@ -145,27 +251,33 @@ export default function App() {
     [soundOn, voiceSettings]
   )
 
-  const say = useCallback((type, payload) => {
-    sayAsync(type, payload)
-  }, [sayAsync])
+  const say = useCallback(
+    (type, payload) => {
+      sayAsync(type, payload)
+    },
+    [sayAsync]
+  )
 
   const announceCurrentPlayer = useCallback(
     (playerIdOverride) => {
       const targetId = playerIdOverride ?? currentPlayerId
       const p = players.find((item) => item.id === targetId)
       if (!p) return
-      say('player', {
+      const payload = {
         full_name: p.full_name,
         position: p.position,
         village: p.village,
         basePrice,
-      })
+      }
+      emitEvent('player', payload)
+      say('player', payload)
     },
-    [currentPlayerId, players, basePrice, say]
+    [currentPlayerId, players, basePrice, say, emitEvent]
   )
 
-  // Auto-announce when switching to a new player (skip initial cold load to respect autoplay rules)
+  // Auto-announce when switching to a new player (operator only, skip cold load)
   useEffect(() => {
+    if (!authEmail) return
     if (skipFirstAnnounceRef.current) {
       skipFirstAnnounceRef.current = false
       return
@@ -173,9 +285,8 @@ export default function App() {
     if (tab === 'stage' && currentPlayerId) {
       announceCurrentPlayer(currentPlayerId)
     }
-  }, [currentPlayerId])
+  }, [currentPlayerId, authEmail])
 
-  // Cleanup timers on unmount
   useEffect(() => {
     return () => {
       clearHammerTimers()
@@ -183,7 +294,6 @@ export default function App() {
     }
   }, [clearHammerTimers])
 
-  // Compute remaining purse, spent, spotsLeft, and maxSafeBid for every team
   const teamStats = useMemo(() => {
     const map = {}
     for (const team of teams) {
@@ -243,9 +353,8 @@ export default function App() {
     [players, results, positionFilter]
   )
 
-  // First team click places opening base bid & announces.
-  // Subsequent team clicks ONLY select that team silently — NO announcement & NO bid
-  // until an increment button or exact bid amount is clicked!
+  // First team click opens at base price & announces.
+  // Next team clicks silently select that team until an explicit amount is pressed!
   const handleSelectTeam = useCallback(
     (teamId) => {
       clearHammerTimers()
@@ -256,13 +365,14 @@ export default function App() {
         setCurrentBid(basePrice)
         setBidHistory([{ teamId, amount: basePrice }])
         playBidSound(soundOn)
-        say('bid', { teamName: team?.name || 'Team', amount: basePrice })
+        const payload = { teamName: team?.name || 'Team', amount: basePrice }
+        emitEvent('bid', payload)
+        say('bid', payload)
       }
     },
-    [clearHammerTimers, teams, bidHistory.length, basePrice, say, soundOn]
+    [clearHammerTimers, teams, bidHistory.length, basePrice, say, soundOn, emitEvent]
   )
 
-  // Raising/setting an explicit bid confirms the bid for that team & announces!
   const handleRaiseBid = useCallback(
     (teamId, amount) => {
       clearHammerTimers()
@@ -272,9 +382,11 @@ export default function App() {
       setCurrentBid(amount)
       playBidSound(soundOn)
       const team = teams.find((t) => t.id === teamId)
-      say('bid', { teamName: team?.name || 'Team', amount })
+      const payload = { teamName: team?.name || 'Team', amount }
+      emitEvent('bid', payload)
+      say('bid', payload)
     },
-    [soundOn, teams, say, clearHammerTimers]
+    [soundOn, teams, say, clearHammerTimers, emitEvent]
   )
 
   const handleUndoBid = useCallback(() => {
@@ -307,6 +419,13 @@ export default function App() {
     setConfettiKey(Date.now())
     playSoldSound(soundOn)
 
+    const payload = {
+      full_name: player?.full_name || 'Player',
+      teamName: team?.name || 'Team',
+      amount: soldAmt,
+    }
+    emitEvent('sold', payload)
+
     setResults((prev) => ({
       ...prev,
       [mySellId]: {
@@ -317,14 +436,7 @@ export default function App() {
       },
     }))
 
-    // WAIT until the FULL "Sold to <Team Name> for <Amount> rupees!" sentence finishes speaking!
-    await sayAsync('sold', {
-      full_name: player?.full_name || 'Player',
-      teamName: team?.name || 'Team',
-      amount: soldAmt,
-    })
-
-    // Small dramatic pause after sentence finishes before loading next player
+    await sayAsync('sold', payload)
     await new Promise((r) => setTimeout(r, 900))
     setStampState(null)
     const nextId =
@@ -347,9 +459,9 @@ export default function App() {
     resetStageBid,
     clearHammerTimers,
     sayAsync,
+    emitEvent,
   ])
 
-  // DRAMATIC IPL 3-CALL HAMMER — awaits each full sentence so NOTHING gets cut off!
   const handleStartHammerCalls = useCallback(async () => {
     if (!currentPlayerId || !leadingTeamId || stampState) return
     clearHammerTimers()
@@ -370,7 +482,9 @@ export default function App() {
       if (runToken.cancelled) return
       setHammerCallStep(step)
       playGavelTap(soundOn, step)
-      await sayAsync('call', { step, teamName, amount })
+      const payload = { step, teamName, amount }
+      emitEvent('call', payload)
+      await sayAsync('call', payload)
       if (runToken.cancelled) return
       await waitMs(step === 3 ? 1600 : 1000)
     }
@@ -388,6 +502,7 @@ export default function App() {
     sayAsync,
     clearHammerTimers,
     handleSell,
+    emitEvent,
   ])
 
   const handleUnsold = useCallback(async () => {
@@ -398,13 +513,15 @@ export default function App() {
     setStampState({ type: 'unsold' })
     playUnsoldSound(soundOn)
 
+    const payload = { full_name: player?.full_name || 'Player' }
+    emitEvent('unsold', payload)
+
     setResults((prev) => ({
       ...prev,
       [myPlayerId]: { status: 'unsold', at: new Date().toISOString() },
     }))
 
-    // WAIT until full unsold sentence finishes speaking!
-    await sayAsync('unsold', { full_name: player?.full_name || 'Player' })
+    await sayAsync('unsold', payload)
     await new Promise((r) => setTimeout(r, 700))
 
     setStampState(null)
@@ -425,6 +542,7 @@ export default function App() {
     resetStageBid,
     clearHammerTimers,
     sayAsync,
+    emitEvent,
   ])
 
   const handleRandomPick = useCallback(() => {
@@ -457,24 +575,45 @@ export default function App() {
     }
   }
 
-  // Gate the ENTIRE Auction Arena behind Organizer Email & Password login
+  // Loading initial auth check
   if (checkingAuth) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#03091d] text-amber-300 font-bold text-sm">
-        {tr('ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ...', 'Checking access...')}
+        {tr('ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ...', 'Loading Live Auction...')}
       </div>
     )
   }
 
-  if (!authEmail) {
-    return <AuctionLoginGate onAuthenticated={(email) => setAuthEmail(email)} />
+  // Organizer Login Modal (when a viewer taps "Operator Login")
+  if (!authEmail && showLoginModal) {
+    return (
+      <AuctionLoginGate
+        onAuthenticated={(email) => {
+          setAuthEmail(email)
+          setShowLoginModal(false)
+        }}
+        onBack={() => setShowLoginModal(false)}
+      />
+    )
   }
 
+  // DEFAULT FOR EVERYONE: Read-Only Public Live Auction Broadcast!
+  if (!authEmail) {
+    return (
+      <ViewerBroadcast
+        liveState={viewerLiveState}
+        updatedAt={viewerUpdatedAt}
+        loading={viewerLoading}
+        onOpenOperatorLogin={() => setShowLoginModal(true)}
+      />
+    )
+  }
+
+  // LOGGED-IN ORGANIZER ONLY: Full Operator Control Console + Live Broadcast!
   return (
     <div className="min-h-screen flex flex-col">
       <ConfettiBurst triggerKey={confettiKey} />
 
-      {/* Top Broadcast Header */}
       <header className="sticky top-0 z-40 bg-[#040c24]/92 backdrop-blur-xl border-b border-amber-400/25 no-print">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -482,9 +621,27 @@ export default function App() {
               <Gavel className="w-5 h-5 text-slate-950" />
             </div>
             <div className="leading-tight">
-              <div className="font-display text-lg sm:text-xl font-extrabold text-gold-gradient">
-                {tr(TOURNAMENT.title, TOURNAMENT.titleEn)} {TOURNAMENT.year} —{' '}
-                {tr('ಲೈವ್ ಬಿಡ್ಡಿಂಗ್', 'LIVE AUCTION')}
+              <div className="font-display text-lg sm:text-xl font-extrabold text-gold-gradient flex flex-wrap items-center gap-2">
+                <span>
+                  {tr(TOURNAMENT.title, TOURNAMENT.titleEn)} {TOURNAMENT.year} —{' '}
+                  {tr('ಆಪರೇಟರ್', 'OPERATOR')}
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                    broadcastStatus === 'live'
+                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/45'
+                      : broadcastStatus === 'error'
+                      ? 'bg-rose-500/20 text-rose-300 border-rose-400/45'
+                      : 'bg-amber-400/15 text-amber-200 border-amber-400/35'
+                  }`}
+                >
+                  <Radio className="w-3 h-3" />
+                  {broadcastStatus === 'live'
+                    ? tr('ಲೈವ್ ಪ್ರಸಾರ', 'BROADCASTING')
+                    : broadcastStatus === 'error'
+                    ? tr('SQL ರನ್ ಮಾಡಿ', 'RUN LIVE SQL')
+                    : tr('ಸಂಪರ್ಕ...', 'SYNCING...')}
+                </span>
               </div>
               <div className="text-[11px] font-semibold flex items-center gap-2">
                 <span className="text-blue-200/85">
@@ -510,7 +667,6 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Language toggle */}
             <div className="inline-flex items-center p-0.5 rounded-xl bg-white/8 border border-amber-400/30">
               <Languages className="hidden sm:block w-3.5 h-3.5 text-amber-300 ml-1.5 mr-1" />
               <button
@@ -611,7 +767,6 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Content */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-5 sm:py-6">
         {tab === 'stage' && (
           <LiveStage
@@ -697,8 +852,8 @@ export default function App() {
 
       <footer className="border-t border-white/10 py-4 text-center text-[11px] text-slate-500 no-print">
         {tr(
-          'ಸ್ಥಳೀಯ (Localhost) ಬಿಡ್ಡಿಂಗ್ ಅರೀನಾ — ನೋಂದಣಿ ವೆಬ್‌ಸೈಟ್‌ಗೆ ಯಾವುದೇ ಬದಲಾವಣೆ ಆಗುವುದಿಲ್ಲ.',
-          'Localhost Bidding Arena — Live registration website is completely untouched.'
+          'ಸಂಘಟಕರ ನಿಯಂತ್ರಣ ಪುಟ — ನಿಮ್ಮ ಪ್ರತಿಯೊಂದು ಬಿಡ್ ಎಲ್ಲಾ ವೀಕ್ಷಕರಿಗೆ ತಕ್ಷಣ ಲೈವ್ ಆಗಿ ಕಾಣಿಸುತ್ತದೆ!',
+          'Organizer Operator Console — Every bid updates live for all public viewers!'
         )}
       </footer>
 

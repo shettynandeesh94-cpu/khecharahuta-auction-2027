@@ -251,11 +251,14 @@ export default function App() {
     (type, payload) => {
       if (!soundOn || !voiceSettings.enabled) return Promise.resolve(false)
       const text = buildAnnouncementText(type, payload, voiceSettings.voiceLang)
+      // Slower, dramatic IPL auctioneer pace during Going Once / Twice / Final Call!
+      const effectiveRate =
+        type === 'call' ? Math.max(0.72, voiceSettings.rate * 0.82) : voiceSettings.rate
       return speakAuctionLineAsync({
         text,
         lang: voiceSettings.voiceLang,
         enabled: true,
-        rate: voiceSettings.rate,
+        rate: effectiveRate,
         voiceURI: voiceSettings.voiceURI,
         interrupt: true,
       })
@@ -481,7 +484,9 @@ export default function App() {
     hammerTimersRef.current = [{ __token: runToken }]
 
     const team = teams.find((t) => t.id === leadingTeamId)
+    const player = players.find((p) => p.id === currentPlayerId)
     const teamName = team?.name || 'Team'
+    const fullName = player?.full_name || ''
     const amount = currentBid
 
     const waitMs = (ms) =>
@@ -490,15 +495,17 @@ export default function App() {
         hammerTimersRef.current.push(id)
       })
 
+    const pauseAfter = { 1: 2500, 2: 2800, 3: 3200 }
+
     for (const step of [1, 2, 3]) {
       if (runToken.cancelled) return
       setHammerCallStep(step)
       playGavelTap(soundOn, step)
-      const payload = { step, teamName, amount }
+      const payload = { step, teamName, full_name: fullName, amount }
       emitEvent('call', payload)
       await sayAsync('call', payload)
       if (runToken.cancelled) return
-      await waitMs(step === 3 ? 1600 : 1000)
+      await waitMs(pauseAfter[step])
     }
 
     if (!runToken.cancelled) {

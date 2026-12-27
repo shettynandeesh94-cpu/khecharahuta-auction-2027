@@ -332,19 +332,20 @@ export function buildAnnouncementText(type, payload, voiceLang) {
   }
 
   if (type === 'call') {
+    const forPlayer = name ? (useKn ? `, ${name} ಅವರಿಗೆ,` : `, for ${name},`) : ''
     if (payload.step === 1) {
       return useKn
-        ? `ಒಂದು! ${payload.amount} ರೂಪಾಯಿ, ${teamName}!`
-        : `Going once! ${payload.amount} rupees for ${teamName}!`
+        ? `ಒಂದು... ${payload.amount} ರೂಪಾಯಿ${forPlayer} ${teamName} ತಂಡಕ್ಕೆ.`
+        : `Going once... ${payload.amount} rupees${forPlayer} to ${teamName}.`
     }
     if (payload.step === 2) {
       return useKn
-        ? `ಎರಡು! ${payload.amount} ರೂಪಾಯಿ, ${teamName}!`
-        : `Going twice! ${payload.amount} rupees for ${teamName}!`
+        ? `ಎರಡು... ${payload.amount} ರೂಪಾಯಿ${forPlayer} ${teamName} ತಂಡಕ್ಕೆ.`
+        : `Going twice... ${payload.amount} rupees${forPlayer} to ${teamName}.`
     }
     return useKn
-      ? `ಮೂರು! ಕೊನೆಯ ಕರೆ! ${payload.amount} ರೂಪಾಯಿಗಿಂತ ಹೆಚ್ಚು ಯಾರಾದರೂ?`
-      : `Final call! Three! Any more bids above ${payload.amount} rupees for ${teamName}?`
+      ? `ಮೂರು... ಕೊನೆಯ ಕರೆ... ${payload.amount} ರೂಪಾಯಿ${forPlayer} ${teamName} ತಂಡಕ್ಕೆ. ಇನ್ನು ಹೆಚ್ಚು ಬಿಡ್ ಇದೆಯೇ?`
+      : `Third and final call... ${payload.amount} rupees${forPlayer} to ${teamName}. Any more bids?`
   }
 
   if (type === 'sold') {

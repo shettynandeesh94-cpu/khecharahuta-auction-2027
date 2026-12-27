@@ -99,7 +99,13 @@ export default function ViewerBroadcast({ liveState, updatedAt, viewerCount = 0,
     if (audioOn && lastEvent.type && lastEvent.payload) {
       const text = buildAnnouncementText(lastEvent.type, lastEvent.payload, 'en')
       if (text) {
-        speakAuctionLine({ text, lang: 'en', enabled: true, rate: 1.0, interrupt: true })
+        speakAuctionLine({
+          text,
+          lang: 'en',
+          enabled: true,
+          rate: lastEvent.type === 'call' ? 0.82 : 1.0,
+          interrupt: true,
+        })
       }
     }
   }, [lastEvent, audioOn])

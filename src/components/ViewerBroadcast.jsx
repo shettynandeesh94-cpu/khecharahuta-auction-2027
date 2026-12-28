@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Gavel, Users, Trophy, Lock, Languages, Volume2, VolumeX, Radio, Wifi, Eye, Flame, Hand } from 'lucide-react'
+import { Gavel, Users, Trophy, Lock, Languages, Volume2, VolumeX, Radio, Wifi, Eye, Flame, Hand, Film } from 'lucide-react'
 import { TOURNAMENT, getPositionLabel } from '../config'
 import { useLang } from '../context/LanguageContext'
 import { buildAnnouncementText, speakAuctionLine, stopSpeaking } from '../lib/voice'
@@ -11,6 +11,7 @@ import { BidMomentumBar, PlayerWalkoutSplash, VerdictOverlay } from './Broadcast
 import OwnerPaddleModal from './OwnerPaddleModal'
 import CrowdPollWidget from './CrowdPollWidget'
 import SpinWheelModal from './SpinWheelModal'
+import HighlightReelModal from './HighlightReelModal'
 
 const VOTER_ID_KEY = 'khecharahuta_viewer_id_v1'
 const MY_VOTES_KEY = 'khecharahuta_viewer_poll_votes_v1'
@@ -58,6 +59,7 @@ export default function ViewerBroadcast({
   const [pulseKey, setPulseKey] = useState(0)
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [paddleOpen, setPaddleOpen] = useState(false)
+  const [reelOpen, setReelOpen] = useState(false)
   const [myPollVotes, setMyPollVotes] = useState(() => loadMyPollVotes())
   const voterIdRef = useRef('')
   const lastEventIdRef = useRef('')
@@ -694,9 +696,19 @@ export default function ViewerBroadcast({
 
             {soldEntries.length > 0 && (
               <div className="glass-gold rounded-3xl p-5">
-                <h3 className="font-display text-xl font-extrabold text-amber-300 mb-3">
-                  {tr('ಮಾರಾಟವಾದ ಆಟಗಾರರು (ಅತಿ ಹೆಚ್ಚು ಬಿಡ್ ಪ್ರಕಾರ)', 'Sold Players (Highest Bids First)')}
-                </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <h3 className="font-display text-xl font-extrabold text-amber-300">
+                    {tr('ಮಾರಾಟವಾದ ಆಟಗಾರರು (ಅತಿ ಹೆಚ್ಚು ಬಿಡ್ ಪ್ರಕಾರ)', 'Sold Players (Highest Bids First)')}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setReelOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-fuchsia-500 hover:brightness-110 text-xs font-black text-white cursor-pointer shadow"
+                  >
+                    <Film className="w-3.5 h-3.5" />
+                    <span>{tr('ಹೈಲೈಟ್ ರೀಲ್', 'Watch Reel')}</span>
+                  </button>
+                </div>
                 <div className="space-y-2">
                   {soldEntries.map((e, i) => (
                     <div key={e.id} className="rounded-xl bg-[#040e29] border border-white/10 px-4 py-2.5 flex items-center justify-between gap-2 text-xs sm:text-sm">
@@ -766,6 +778,15 @@ export default function ViewerBroadcast({
         isOperator={false}
         soundOn={audioOn}
         spinCommand={spinCommand}
+      />
+
+      <HighlightReelModal
+        open={reelOpen}
+        onClose={() => setReelOpen(false)}
+        players={players}
+        teams={teams}
+        results={results}
+        teamStats={teamStats}
       />
     </div>
   )

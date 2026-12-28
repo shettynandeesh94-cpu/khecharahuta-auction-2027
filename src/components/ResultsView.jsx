@@ -1,14 +1,16 @@
 import { useState } from 'react'
-import { Download, Printer, Trophy, RotateCcw, IndianRupee, ImageDown, Images } from 'lucide-react'
+import { Download, Printer, Trophy, RotateCcw, IndianRupee, ImageDown, Images, Film } from 'lucide-react'
 import { TOURNAMENT, getPositionLabel } from '../config'
 import { useLang } from '../context/LanguageContext'
 import { exportAuctionResultsCSV } from '../lib/exportCsv'
 import { downloadSoldPosterPNG } from '../lib/soldPoster'
 import { downloadTeamSquadPosterPNG, downloadAllTeamPostersPNG } from '../lib/teamSquadPoster'
+import HighlightReelModal from './HighlightReelModal'
 
 export default function ResultsView({ players, teams, results, teamStats, onResetAuction }) {
   const { lang, tr } = useLang()
   const [downloadingAll, setDownloadingAll] = useState(false)
+  const [reelOpen, setReelOpen] = useState(false)
 
   const soldEntries = players
     .filter((p) => results[p.id]?.status === 'sold')
@@ -36,6 +38,16 @@ export default function ResultsView({ players, teams, results, teamStats, onRese
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={soldEntries.length === 0 && teams.length === 0}
+            onClick={() => setReelOpen(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-fuchsia-500 hover:brightness-110 text-xs font-black text-white cursor-pointer disabled:opacity-50 shadow-lg"
+          >
+            <Film className="w-4 h-4" />
+            <span>{tr('ಹೈಲೈಟ್ ಸ್ಲೈಡ್‌ಶೋ ಪ್ಲೇ', 'Play Highlight Reel')}</span>
+          </button>
+
           <button
             type="button"
             disabled={teams.length === 0 || downloadingAll}
@@ -230,6 +242,15 @@ export default function ResultsView({ players, teams, results, teamStats, onRese
           </div>
         </div>
       )}
+
+      <HighlightReelModal
+        open={reelOpen}
+        onClose={() => setReelOpen(false)}
+        players={players}
+        teams={teams}
+        results={results}
+        teamStats={teamStats}
+      />
     </div>
   )
 }

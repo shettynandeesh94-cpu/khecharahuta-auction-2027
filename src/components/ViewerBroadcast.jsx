@@ -51,6 +51,8 @@ export default function ViewerBroadcast({
   const lastEvent = liveState?.lastEvent || null
 
   const currentPlayer = players.find((p) => p.id === currentPlayerId) || null
+  const isTimerBroadcast = !liveState || liveState?.broadcastMode === 'timer' || !currentPlayer
+  const showTickerDeals = Boolean(!isTimerBroadcast && liveState?.showDealNews !== false)
   const leadingTeam = teams.find((t) => t.id === leadingTeamId) || null
   const teamMap = useMemo(() => Object.fromEntries(teams.map((t) => [t.id, t])), [teams])
   const uniqueBiddingTeams = Array.from(new Set(bidHistory.map((b) => b.teamId)))
@@ -267,7 +269,7 @@ export default function ViewerBroadcast({
               {tr('ಲೈವ್ ಬಿಡ್ಡಿಂಗ್‌ಗೆ ಸಂಪರ್ಕಿಸಲಾಗುತ್ತಿದೆ...', 'Connecting to Live Auction...')}
             </div>
           </div>
-        ) : !liveState || !currentPlayer ? (
+        ) : isTimerBroadcast ? (
           <div className="glass-gold rounded-3xl p-12 sm:p-16 text-center">
             <Gavel className="w-14 h-14 text-amber-300 mx-auto mb-4" />
             <h2 className="font-display text-3xl sm:text-5xl font-extrabold text-gold-gradient mb-3">
@@ -656,7 +658,12 @@ export default function ViewerBroadcast({
         {updatedAt ? ` • ${new Date(updatedAt).toLocaleTimeString()}` : ''}
       </footer>
 
-      <LiveTicker players={players} teams={teams} results={results} />
+      <LiveTicker
+        players={players}
+        teams={teams}
+        results={results}
+        showDealNews={showTickerDeals}
+      />
     </div>
   )
 }

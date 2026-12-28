@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Gavel, Users, ListChecks, Trophy, Database, Volume2, VolumeX, Languages, Mic, LogOut, Radio, Eye } from 'lucide-react'
+import { Gavel, Users, ListChecks, Trophy, Database, Volume2, VolumeX, Languages, Mic, LogOut, Radio, Eye, Clock, Trash2 } from 'lucide-react'
 import { DEFAULT_TEAMS, SAMPLE_PLAYERS, TOURNAMENT } from './config'
 import { useLang } from './context/LanguageContext'
 import { supabase, isSupabaseConfigured } from './lib/supabase'
@@ -8,6 +8,7 @@ import { buildAnnouncementText, speakAuctionLineAsync, stopSpeaking } from './li
 import {
   fetchLiveState,
   publishLiveState,
+  clearLiveBroadcastToTimer,
   sanitizePlayerForPublic,
   subscribeToLiveState,
   subscribeToViewerCount,
@@ -62,8 +63,11 @@ export default function App() {
   const [viewerUpdatedAt, setViewerUpdatedAt] = useState('')
   const [viewerLoading, setViewerLoading] = useState(true)
 
-  // Operator broadcast sync status & live watching count
-  const [broadcastStatus, setBroadcastStatus] = useState('idle') // 'idle' | 'live' | 'error'
+  // Operator broadcast controls:
+  // Defaults to PRIVATE REHEARSAL MODE (broadcastLive = false -> viewers see the Countdown Timer & official info ticker!)
+  const [broadcastLive, setBroadcastLive] = useState(() => saved?.broadcastLive === true)
+  const [showTickerDeals, setShowTickerDeals] = useState(() => saved?.showTickerDeals === true)
+  const [broadcastStatus, setBroadcastStatus] = useState('idle') // 'idle' | 'live' | 'timer' | 'error'
   const [viewerCount, setViewerCount] = useState(0)
   const [floatingReactions, setFloatingReactions] = useState([])
   const [lastEvent, setLastEvent] = useState(null)
@@ -195,11 +199,20 @@ export default function App() {
   }, [])
 
   // Auto-broadcast Operator state to ALL live viewers (strictly sanitized — zero phone/UTR!)
+  // When broadcastLive is FALSE (Rehearsal / Timer mode), public viewers see ONLY the clean
+  // Countdown Timer & Official Auction Info Ticker — zero demo bids/sold news ever leak!
   useEffect(() => {
     if (!authEmail || !isSupabaseConfigured || !supabase) return
     const timer = setTimeout(async () => {
       try {
+        if (!broadcastLive) {
+          await clearLiveBroadcastToTimer()
+          setBroadcastStatus('timer')
+          return
+        }
         const snapshot = {
+          broadcastMode: 'live',
+          showDealNews: showTickerDeals,
           players: players.map(sanitizePlayerForPublic).filter(Boolean),
           teams: teams.map((t) => ({
             id: t.id,
@@ -227,6 +240,8 @@ export default function App() {
     return () => clearTimeout(timer)
   }, [
     authEmail,
+    broadcastLive,
+    showTickerDeals,
     players,
     teams,
     results,
@@ -255,12 +270,21 @@ export default function App() {
     try {
       localStorage.setItem(
         STATE_KEY,
-        JSON.stringify({ players, source, teams, results, basePrice, currentPlayerId })
+        JSON.stringify({
+          players,
+          source,
+          teams,
+          results,
+          basePrice,
+          currentPlayerId,
+          broadcastLive,
+          showTickerDeals,
+        })
       )
     } catch {
       // ignore storage quota errors
     }
-  }, [authEmail, players, source, teams, results, basePrice, currentPlayerId])
+  }, [authEmail, players, source, teams, results, basePrice, currentPlayerId, broadcastLive, showTickerDeals])
 
   useEffect(() => {
     try {
@@ -269,6 +293,38 @@ export default function App() {
       // ignore
     }
   }, [voiceSettings])
+
+  // Instantly exit any mid-bid demo and return ALL public viewers back to the Countdown Timer!
+  const handleBackToTimer = useCallback(async () => {
+    clearHammerTimers()
+    stopSpeaking()
+    setStampState(null)
+    setBroadcastLive(false)
+    setShowTickerDeals(false)
+    try {
+      await clearLiveBroadcastToTimer()
+      setBroadcastStatus('timer')
+    } catch {
+      setBroadcastStatus('error')
+    }
+  }, [clearHammerTimers])
+
+  // One-click wipe of all demo SOLD/UNSOLD ticker news & results!
+  const handleClearDemoNews = useCallback(async () => {
+    clearHammerTimers()
+    stopSpeaking()
+    setStampState(null)
+    setResults({})
+    setBidHistory([])
+    setLeadingTeamId(null)
+    setSelectedTeamId(null)
+    setCurrentBid(basePrice)
+    setShowTickerDeals(false)
+    setLastEvent(null)
+    if (!broadcastLive) {
+      await clearLiveBroadcastToTimer().catch(() => {})
+    }
+  }, [clearHammerTimers, basePrice, broadcastLive])
 
   const handleLogout = async () => {
     clearHammerTimers()
@@ -694,14 +750,22 @@ export default function App() {
                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black border ${
                     broadcastStatus === 'live'
                       ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/45'
+                      : broadcastStatus === 'timer'
+                      ? 'bg-amber-400/20 text-amber-200 border-amber-400/45'
                       : broadcastStatus === 'error'
                       ? 'bg-rose-500/20 text-rose-300 border-rose-400/45'
                       : 'bg-amber-400/15 text-amber-200 border-amber-400/35'
                   }`}
                 >
-                  <Radio className="w-3 h-3" />
+                  {broadcastStatus === 'timer' ? (
+                    <Clock className="w-3 h-3" />
+                  ) : (
+                    <Radio className="w-3 h-3" />
+                  )}
                   {broadcastStatus === 'live'
-                    ? tr('ಲೈವ್ ಪ್ರಸಾರ', 'BROADCASTING')
+                    ? tr('ಲೈವ್ ಪ್ರಸಾರ', 'BROADCASTING LIVE')
+                    : broadcastStatus === 'timer'
+                    ? tr('ವೀಕ್ಷಕರಿಗೆ ಟೈಮರ್', 'VIEWERS ON TIMER')
                     : broadcastStatus === 'error'
                     ? tr('SQL ರನ್ ಮಾಡಿ', 'RUN LIVE SQL')
                     : tr('ಸಂಪರ್ಕ...', 'SYNCING...')}
@@ -811,32 +875,96 @@ export default function App() {
           </div>
         </div>
 
-        {/* Navigation Tabs */}
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 pb-2.5 flex gap-2 overflow-x-auto">
-          {[
-            { id: 'stage', icon: Gavel, kn: 'ಲೈವ್ ವೇದಿಕೆ', en: 'Live Stage' },
-            { id: 'teams', icon: Users, kn: `ತಂಡಗಳು (${teams.length})`, en: `Teams (${teams.length})` },
-            { id: 'queue', icon: ListChecks, kn: `ಆಟಗಾರರು (${players.length})`, en: `Players (${players.length})` },
-            { id: 'results', icon: Trophy, kn: 'ಫಲಿತಾಂಶ', en: 'Results' },
-          ].map((item) => {
-            const Icon = item.icon
-            const active = tab === item.id
-            return (
+        {/* Navigation Tabs + Admin Broadcast Authority Controls */}
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 pb-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex gap-2 overflow-x-auto">
+            {[
+              { id: 'stage', icon: Gavel, kn: 'ಲೈವ್ ವೇದಿಕೆ', en: 'Live Stage' },
+              { id: 'teams', icon: Users, kn: `ತಂಡಗಳು (${teams.length})`, en: `Teams (${teams.length})` },
+              { id: 'queue', icon: ListChecks, kn: `ಆಟಗಾರರು (${players.length})`, en: `Players (${players.length})` },
+              { id: 'results', icon: Trophy, kn: 'ಫಲಿತಾಂಶ', en: 'Results' },
+            ].map((item) => {
+              const Icon = item.icon
+              const active = tab === item.id
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTab(item.id)}
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold whitespace-nowrap cursor-pointer transition-all ${
+                    active
+                      ? 'bg-amber-400 text-slate-950 shadow'
+                      : 'bg-white/6 hover:bg-white/12 text-slate-200 border border-white/10'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  <span>{tr(item.kn, item.en)}</span>
+                </button>
+              )
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Switch viewers instantly between Countdown Timer and Live Broadcast (even mid-bid!) */}
+            {broadcastLive ? (
               <button
-                key={item.id}
                 type="button"
-                onClick={() => setTab(item.id)}
-                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold whitespace-nowrap cursor-pointer transition-all ${
-                  active
-                    ? 'bg-amber-400 text-slate-950 shadow'
-                    : 'bg-white/6 hover:bg-white/12 text-slate-200 border border-white/10'
-                }`}
+                onClick={handleBackToTimer}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-xs font-extrabold text-amber-200 cursor-pointer"
               >
-                <Icon className="w-4 h-4" />
-                <span>{tr(item.kn, item.en)}</span>
+                <Clock className="w-3.5 h-3.5" />
+                <span>{tr('ಟೈಮರ್‌ಗೆ ಹಿಂತಿರುಗಿ', 'Back to Timer')}</span>
               </button>
-            )
-          })}
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setBroadcastLive(true)
+                  setShowTickerDeals(true)
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-xs font-black text-slate-950 cursor-pointer shadow"
+              >
+                <Radio className="w-3.5 h-3.5" />
+                <span>{tr('ಲೈವ್ ಪ್ರಸಾರ ಆರಂಭಿಸಿ', 'Go Live to Viewers')}</span>
+              </button>
+            )}
+
+            {/* Toggle Sold/Unsold deal news inside ticker */}
+            <button
+              type="button"
+              onClick={() => setShowTickerDeals((v) => !v)}
+              className={`px-3 py-2 rounded-xl border text-xs font-extrabold cursor-pointer ${
+                showTickerDeals
+                  ? 'bg-blue-600/30 border-blue-400/45 text-blue-200'
+                  : 'bg-white/6 border-white/15 text-slate-300'
+              }`}
+            >
+              {showTickerDeals
+                ? tr('ಟಿಕರ್: ಮಾರಾಟ ಸುದ್ದಿ ON', 'Ticker: Deals ON')
+                : tr('ಟಿಕರ್: ಮಾಹಿತಿ ಮಾತ್ರ', 'Ticker: Info Only')}
+            </button>
+
+            {/* Clear Demo News / Reset Results immediately */}
+            <button
+              type="button"
+              onClick={() => {
+                if (
+                  window.confirm(
+                    tr(
+                      'ಎಲ್ಲಾ ಡೆಮೋ ಮಾರಾಟ / ಹರಾಜಾಗದ ಸುದ್ದಿಗಳನ್ನು ಅಳಿಸಿ ಕ್ಲಿಯರ್ ಮಾಡಬೇಕೇ? (ನೋಂದಣಿ ಡೇಟಾಬೇಸ್ ಸುರಕ್ಷಿತವಾಗಿರುತ್ತದೆ.)',
+                      'Clear all demo SOLD/UNSOLD news from ticker & results? (Your Supabase players table is completely untouched.)'
+                    )
+                  )
+                ) {
+                  handleClearDemoNews()
+                }
+              }}
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-rose-500/18 hover:bg-rose-500/35 border border-rose-400/40 text-xs font-extrabold text-rose-200 cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>{tr('ನ್ಯೂಸ್ ಕ್ಲಿಯರ್', 'Clear News')}</span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -930,7 +1058,12 @@ export default function App() {
         )}
       </footer>
 
-      <LiveTicker players={players} teams={teams} results={results} />
+      <LiveTicker
+        players={players}
+        teams={teams}
+        results={results}
+        showDealNews={showTickerDeals}
+      />
 
       <SyncModal open={syncOpen} onClose={() => setSyncOpen(false)} onLoadPlayers={handleLoadPlayers} />
       <VoiceSettingsModal

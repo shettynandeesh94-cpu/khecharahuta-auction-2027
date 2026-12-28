@@ -42,6 +42,32 @@ export async function publishLiveState(snapshot) {
 }
 
 /**
+ * Public reset: switches ALL viewers immediately back to the clean
+ * Countdown Timer screen with ZERO demo sold/unsold news!
+ */
+export async function clearLiveBroadcastToTimer() {
+  if (!isSupabaseConfigured || !supabase) return { ok: false }
+  const { error } = await supabase.from('auction_live_state').upsert({
+    id: LIVE_ROW_ID,
+    state: {
+      broadcastMode: 'timer',
+      showDealNews: false,
+      players: [],
+      teams: [],
+      results: {},
+      currentPlayerId: null,
+      bidHistory: [],
+      stampState: null,
+      hammerCallStep: null,
+      lastEvent: null,
+    },
+    updated_at: new Date().toISOString(),
+  })
+  if (error) throw error
+  return { ok: true }
+}
+
+/**
  * Public read: Fetch the current live auction snapshot (no login required!).
  */
 export async function fetchLiveState() {

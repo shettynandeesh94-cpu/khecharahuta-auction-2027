@@ -1,12 +1,73 @@
 import { useMemo } from 'react'
-import { Flame, Trophy } from 'lucide-react'
+import { Calendar, MapPin, Flame, Trophy, Phone } from 'lucide-react'
 import { TOURNAMENT } from '../config'
 import { useLang } from '../context/LanguageContext'
 
-export default function LiveTicker({ players = [], teams = [], results = {} }) {
+export default function LiveTicker({
+  players = [],
+  teams = [],
+  results = {},
+  showDealNews = true,
+}) {
   const { tr } = useLang()
 
   const items = useMemo(() => {
+    const infoItems = [
+      {
+        key: 'brand',
+        type: 'info',
+        text: `${tr(TOURNAMENT.title, TOURNAMENT.titleEn)} ${TOURNAMENT.year} — ${tr(
+          TOURNAMENT.organizer,
+          TOURNAMENT.organizerEn
+        )}`,
+      },
+      {
+        key: 'auction-date',
+        type: 'date',
+        text: tr(
+          `ಆಟಗಾರರ ಬಿಡ್ಡಿಂಗ್: ${TOURNAMENT.auctionDate}`,
+          `Player Auction: ${TOURNAMENT.auctionDateEn}`
+        ),
+      },
+      {
+        key: 'match-date',
+        type: 'date',
+        text: tr(
+          `ಪಂದ್ಯಾಟದ ದಿನ: ${TOURNAMENT.matchDate}`,
+          `Match Day: ${TOURNAMENT.matchDateEn}`
+        ),
+      },
+      {
+        key: 'venue',
+        type: 'venue',
+        text: tr(
+          `ಸ್ಥಳ: ${TOURNAMENT.venue}`,
+          `Venue: ${TOURNAMENT.venueEn}`
+        ),
+      },
+      {
+        key: 'refund',
+        type: 'info',
+        text: tr(
+          'ಹರಾಜಾಗದ ಆಟಗಾರರಿಗೆ ₹100/- ಶುಲ್ಕ ಮರುಪಾವತಿ ಭರವಸೆ',
+          'Full ₹100/- Refund for Unsold Players in Bidding'
+        ),
+      },
+      {
+        key: 'contact',
+        type: 'phone',
+        text: tr(
+          'ಮಾಹಿತಿಗಾಗಿ: ವಿಲಾಸ್ 9743321614 • ಅನುಷ್ 8971815994 • ನಿತಿನ್ 9611176587',
+          'Info: Vilas 9743321614 • Anush 8971815994 • Nithin 9611176587'
+        ),
+      },
+    ]
+
+    // In Timer / Rehearsal mode (or when admin disables deal news), show ONLY official auction info!
+    if (!showDealNews) {
+      return infoItems
+    }
+
     const teamMap = Object.fromEntries(teams.map((t) => [t.id, t]))
     const sold = players
       .filter((p) => results[p.id]?.status === 'sold')
@@ -24,11 +85,14 @@ export default function LiveTicker({ players = [], teams = [], results = {} }) {
     const unsoldCount = players.filter((p) => results[p.id]?.status === 'unsold').length
     const remainingCount = Math.max(0, players.length - sold.length - unsoldCount)
 
-    const list = [
+    const dealItems = [
       {
-        key: 'brand',
+        key: 'brand-live',
         type: 'live',
-        text: `${tr(TOURNAMENT.title, TOURNAMENT.titleEn)} ${TOURNAMENT.year} — ${tr('ಲೈವ್ ಹರಾಜು ಪ್ರಸಾರ', 'LIVE AUCTION BROADCAST')}`,
+        text: `${tr(TOURNAMENT.title, TOURNAMENT.titleEn)} ${TOURNAMENT.year} — ${tr(
+          'ಲೈವ್ ಹರಾಜು ಪ್ರಸಾರ',
+          'LIVE AUCTION BROADCAST'
+        )}`,
       },
       {
         key: 'summary',
@@ -41,7 +105,7 @@ export default function LiveTicker({ players = [], teams = [], results = {} }) {
     ]
 
     if (topBid) {
-      list.push({
+      dealItems.push({
         key: 'top',
         type: 'hot',
         text: tr(
@@ -56,15 +120,15 @@ export default function LiveTicker({ players = [], teams = [], results = {} }) {
       .slice(0, 6)
 
     for (const s of recent) {
-      list.push({
+      dealItems.push({
         key: `sold-${s.id}`,
         type: 'sold',
         text: `${s.name} → ${s.teamName} • ₹${s.amount.toLocaleString('en-IN')}`,
       })
     }
 
-    return list
-  }, [players, teams, results, tr])
+    return [...dealItems, ...infoItems]
+  }, [players, teams, results, showDealNews, tr])
 
   const renderGroup = (prefix) =>
     items.map((item) => (
@@ -77,6 +141,9 @@ export default function LiveTicker({ players = [], teams = [], results = {} }) {
             LIVE
           </span>
         )}
+        {item.type === 'date' && <Calendar className="w-3.5 h-3.5 text-amber-300" />}
+        {item.type === 'venue' && <MapPin className="w-3.5 h-3.5 text-emerald-300" />}
+        {item.type === 'phone' && <Phone className="w-3.5 h-3.5 text-sky-300" />}
         {item.type === 'hot' && <Flame className="w-3.5 h-3.5 text-amber-400" />}
         {item.type === 'sold' && <Trophy className="w-3.5 h-3.5 text-emerald-400" />}
         <span
@@ -85,8 +152,10 @@ export default function LiveTicker({ players = [], teams = [], results = {} }) {
               ? 'text-amber-300'
               : item.type === 'sold'
               ? 'text-emerald-200'
-              : item.type === 'stat'
+              : item.type === 'stat' || item.type === 'date'
               ? 'text-blue-200'
+              : item.type === 'phone'
+              ? 'text-amber-200'
               : 'text-white'
           }
         >

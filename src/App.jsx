@@ -3,7 +3,7 @@ import { Gavel, Users, ListChecks, Trophy, Database, Volume2, VolumeX, Languages
 import { DEFAULT_TEAMS, SAMPLE_PLAYERS, TOURNAMENT } from './config'
 import { useLang } from './context/LanguageContext'
 import { supabase, isSupabaseConfigured } from './lib/supabase'
-import { playBidSound, playSoldSound, playUnsoldSound, playGavelTap } from './lib/sound'
+import { playBidSound, playSoldSound, playUnsoldSound, playGavelTap, playReactionPop } from './lib/sound'
 import { buildAnnouncementText, speakAuctionLineAsync, stopSpeaking } from './lib/voice'
 import {
   fetchLiveState,
@@ -11,6 +11,7 @@ import {
   sanitizePlayerForPublic,
   subscribeToLiveState,
   subscribeToViewerCount,
+  createReactionBus,
 } from './lib/liveSync'
 import LiveStage from './components/LiveStage'
 import TeamsView from './components/TeamsView'
@@ -21,6 +22,8 @@ import VoiceSettingsModal from './components/VoiceSettingsModal'
 import ConfettiBurst from './components/ConfettiBurst'
 import AuctionLoginGate from './components/AuctionLoginGate'
 import ViewerBroadcast from './components/ViewerBroadcast'
+import LiveTicker from './components/LiveTicker'
+import { FloatingReactionsOverlay } from './components/FloatingReactions'
 
 const STATE_KEY = 'khecharahuta_auction_arena_state_v2'
 const VOICE_KEY = 'khecharahuta_auction_voice_v1'
@@ -61,7 +64,9 @@ export default function App() {
   // Operator broadcast sync status & live watching count
   const [broadcastStatus, setBroadcastStatus] = useState('idle') // 'idle' | 'live' | 'error'
   const [viewerCount, setViewerCount] = useState(0)
+  const [floatingReactions, setFloatingReactions] = useState([])
   const [lastEvent, setLastEvent] = useState(null)
+  const reactionBusRef = useRef(null)
 
   const [tab, setTab] = useState('stage')
   const [players, setPlayers] = useState(() => saved?.players || SAMPLE_PLAYERS)
@@ -155,6 +160,34 @@ export default function App() {
     })
     return cleanup
   }, [checkingAuth, authEmail])
+
+  // Real-time crowd emoji reactions across BOTH operator projector & all viewer phones!
+  useEffect(() => {
+    const bus = createReactionBus(({ emoji, id }) => {
+      const bubble = {
+        id: id || `${Date.now()}-${Math.random()}`,
+        emoji,
+        left: 12 + Math.random() * 76,
+      }
+      setFloatingReactions((prev) => [...prev.slice(-24), bubble])
+      setTimeout(() => {
+        setFloatingReactions((prev) => prev.filter((r) => r.id !== bubble.id))
+      }, 2700)
+    })
+    reactionBusRef.current = bus
+    return () => {
+      bus.cleanup()
+      reactionBusRef.current = null
+    }
+  }, [])
+
+  const handleSendReaction = useCallback(
+    (emoji) => {
+      playReactionPop(soundOn)
+      reactionBusRef.current?.send(emoji)
+    },
+    [soundOn]
+  )
 
   const emitEvent = useCallback((type, payload) => {
     setLastEvent({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, type, payload })
@@ -619,13 +652,17 @@ export default function App() {
   // DEFAULT FOR EVERYONE: Read-Only Public Live Auction Broadcast!
   if (!authEmail) {
     return (
-      <ViewerBroadcast
-        liveState={viewerLiveState}
-        updatedAt={viewerUpdatedAt}
-        loading={viewerLoading}
-        viewerCount={viewerCount}
-        onOpenOperatorLogin={() => setShowLoginModal(true)}
-      />
+      <>
+        <FloatingReactionsOverlay reactions={floatingReactions} />
+        <ViewerBroadcast
+          liveState={viewerLiveState}
+          updatedAt={viewerUpdatedAt}
+          loading={viewerLoading}
+          viewerCount={viewerCount}
+          onSendReaction={handleSendReaction}
+          onOpenOperatorLogin={() => setShowLoginModal(true)}
+        />
+      </>
     )
   }
 
@@ -633,6 +670,7 @@ export default function App() {
   return (
     <div className="min-h-screen flex flex-col">
       <ConfettiBurst triggerKey={confettiKey} />
+      <FloatingReactionsOverlay reactions={floatingReactions} />
 
       <header className="sticky top-0 z-40 bg-[#040c24]/92 backdrop-blur-xl border-b border-amber-400/25 no-print">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -879,12 +917,14 @@ export default function App() {
         )}
       </main>
 
-      <footer className="border-t border-white/10 py-4 text-center text-[11px] text-slate-500 no-print">
+      <footer className="border-t border-white/10 pt-4 pb-16 text-center text-[11px] text-slate-500 no-print">
         {tr(
           'ಸಂಘಟಕರ ನಿಯಂತ್ರಣ ಪುಟ — ನಿಮ್ಮ ಪ್ರತಿಯೊಂದು ಬಿಡ್ ಎಲ್ಲಾ ವೀಕ್ಷಕರಿಗೆ ತಕ್ಷಣ ಲೈವ್ ಆಗಿ ಕಾಣಿಸುತ್ತದೆ!',
           'Organizer Operator Console — Every bid updates live for all public viewers!'
         )}
       </footer>
+
+      <LiveTicker players={players} teams={teams} results={results} />
 
       <SyncModal open={syncOpen} onClose={() => setSyncOpen(false)} onLoadPlayers={handleLoadPlayers} />
       <VoiceSettingsModal

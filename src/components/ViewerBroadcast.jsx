@@ -1,12 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Gavel, Users, Trophy, Lock, Languages, Volume2, VolumeX, Radio, Wifi, Eye } from 'lucide-react'
+import { Gavel, Users, Trophy, Lock, Languages, Volume2, VolumeX, Radio, Wifi, Eye, Flame } from 'lucide-react'
 import { TOURNAMENT, getPositionLabel } from '../config'
 import { useLang } from '../context/LanguageContext'
 import { buildAnnouncementText, speakAuctionLine, stopSpeaking } from '../lib/voice'
 import { playBidSound, playSoldSound, playUnsoldSound, playGavelTap } from '../lib/sound'
 import ConfettiBurst from './ConfettiBurst'
+import LiveTicker from './LiveTicker'
+import { ReactionBar } from './FloatingReactions'
 
-export default function ViewerBroadcast({ liveState, updatedAt, viewerCount = 0, onOpenOperatorLogin, loading }) {
+export default function ViewerBroadcast({
+  liveState,
+  updatedAt,
+  viewerCount = 0,
+  onOpenOperatorLogin,
+  onSendReaction,
+  loading,
+}) {
   const { lang, setLang, tr } = useLang()
   const [tab, setTab] = useState('live') // 'live' | 'teams' | 'results'
   const [audioOn, setAudioOn] = useState(false) // viewers tap once to enable sound cleanly
@@ -43,6 +52,10 @@ export default function ViewerBroadcast({ liveState, updatedAt, viewerCount = 0,
   const currentPlayer = players.find((p) => p.id === currentPlayerId) || null
   const leadingTeam = teams.find((t) => t.id === leadingTeamId) || null
   const teamMap = useMemo(() => Object.fromEntries(teams.map((t) => [t.id, t])), [teams])
+  const uniqueBiddingTeams = Array.from(new Set(bidHistory.map((b) => b.teamId)))
+    .map((id) => teamMap[id])
+    .filter(Boolean)
+  const isBiddingWar = uniqueBiddingTeams.length >= 2 && bidHistory.length >= 3
 
   const teamStats = useMemo(() => {
     const map = {}
@@ -299,11 +312,13 @@ export default function ViewerBroadcast({ liveState, updatedAt, viewerCount = 0,
             <div
               className={`relative overflow-hidden glass-gold rounded-[2rem] p-5 sm:p-8 court-grid transition-all ${
                 hammerCallStep === 3
-                  ? 'ring-4 ring-rose-500/80'
+                  ? 'ring-4 ring-rose-500 animate-final-call'
                   : hammerCallStep === 2
-                  ? 'ring-4 ring-orange-400/75'
+                  ? 'ring-4 ring-orange-400/80'
                   : hammerCallStep === 1
-                  ? 'ring-4 ring-amber-400/70'
+                  ? 'ring-4 ring-amber-400/75'
+                  : isBiddingWar
+                  ? 'ring-2 ring-amber-400/55'
                   : ''
               }`}
             >
@@ -312,6 +327,31 @@ export default function ViewerBroadcast({ liveState, updatedAt, viewerCount = 0,
                   className="pointer-events-none absolute -top-20 right-0 w-[420px] h-[420px] rounded-full blur-[120px] opacity-30 transition-colors duration-500"
                   style={{ backgroundColor: leadingTeam.color }}
                 />
+              )}
+
+              {/* LIVE BIDDING WAR BANNER */}
+              {isBiddingWar && !hammerCallStep && !stampState && (
+                <div className="relative z-20 mb-4 rounded-2xl bg-gradient-to-r from-orange-600/30 via-amber-500/25 to-rose-600/30 border border-amber-400/60 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 animate-pop">
+                  <div className="flex items-center gap-2 text-amber-200 font-black text-xs sm:text-sm">
+                    <Flame className="w-4 h-4 text-orange-400 animate-pulse" />
+                    <span>
+                      {tr('ಬಿಡ್ಡಿಂಗ್ ಯುದ್ಧ!', 'BIDDING WAR!')} • {bidHistory.length} {tr('ಬಿಡ್‌ಗಳು', 'BIDS')}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {uniqueBiddingTeams.slice(-3).map((t, i) => (
+                      <span key={t.id} className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-white">
+                        {i > 0 && <span className="text-amber-300 text-[10px]">VS</span>}
+                        <span
+                          className="px-2.5 py-0.5 rounded-full border"
+                          style={{ borderColor: t.color, backgroundColor: `${t.color}33` }}
+                        >
+                          {t.name}
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
               )}
 
               {/* Live 1-2-3 Hammer Call Banner */}
@@ -325,6 +365,10 @@ export default function ViewerBroadcast({ liveState, updatedAt, viewerCount = 0,
                       : 'bg-amber-400/25 border-amber-400 text-amber-100'
                   }`}
                 >
+                  <Gavel
+                    key={hammerCallStep}
+                    className="w-9 h-9 text-amber-300 animate-gavel-slam shrink-0"
+                  />
                   <div className="flex items-center gap-1.5">
                     {[1, 2, 3].map((n) => (
                       <span
@@ -597,13 +641,23 @@ export default function ViewerBroadcast({ liveState, updatedAt, viewerCount = 0,
         )}
       </main>
 
-      <footer className="border-t border-white/10 py-4 text-center text-[11px] text-slate-500">
+      <footer className="border-t border-white/10 pt-4 pb-16 text-center text-[11px] text-slate-500">
+        {onSendReaction && (
+          <div className="mb-3 flex flex-col items-center gap-1.5">
+            <span className="text-[11px] font-bold text-amber-200/85">
+              {tr('ಲೈವ್ ಪ್ರತಿಕ್ರಿಯೆ ಕಳುಹಿಸಿ!', 'Tap to cheer live!')}
+            </span>
+            <ReactionBar onReact={onSendReaction} />
+          </div>
+        )}
         {tr(
           `${TOURNAMENT.organizer} • ಲೈವ್ ಬಿಡ್ಡಿಂಗ್ ವೀಕ್ಷಕ ಪುಟ`,
           `${TOURNAMENT.organizerEn} • Live Auction Spectator View`
         )}
         {updatedAt ? ` • ${new Date(updatedAt).toLocaleTimeString()}` : ''}
       </footer>
+
+      <LiveTicker players={players} teams={teams} results={results} />
     </div>
   )
 }

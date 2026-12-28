@@ -1,7 +1,8 @@
-import { Download, Printer, Trophy, RotateCcw, IndianRupee } from 'lucide-react'
-import { getPositionLabel } from '../config'
+import { Download, Printer, Trophy, RotateCcw, IndianRupee, ImageDown } from 'lucide-react'
+import { TOURNAMENT, getPositionLabel } from '../config'
 import { useLang } from '../context/LanguageContext'
 import { exportAuctionResultsCSV } from '../lib/exportCsv'
+import { downloadSoldPosterPNG } from '../lib/soldPoster'
 
 export default function ResultsView({ players, teams, results, teamStats, onResetAuction }) {
   const { lang, tr } = useLang()
@@ -104,6 +105,22 @@ export default function ResultsView({ players, teams, results, teamStats, onRese
                 <div className="font-display text-2xl font-black text-emerald-300 mt-1">
                   ₹{e.amount.toLocaleString('en-IN')}
                 </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadSoldPosterPNG({
+                      player: e,
+                      team: e.team,
+                      amount: e.amount,
+                      tournament: TOURNAMENT,
+                      lang,
+                    })
+                  }
+                  className="mt-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-400/18 hover:bg-amber-400/35 border border-amber-400/40 text-[10px] font-bold text-amber-200 cursor-pointer no-print"
+                >
+                  <ImageDown className="w-3 h-3" />
+                  <span>{tr('SOLD ಪೋಸ್ಟರ್', 'SOLD Card')}</span>
+                </button>
               </div>
             ))}
           </div>

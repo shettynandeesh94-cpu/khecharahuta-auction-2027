@@ -12,9 +12,12 @@ import {
   AlertCircle,
   Volume2,
   Square,
+  Flame,
+  Download,
 } from 'lucide-react'
-import { POSITIONS, getPositionLabel } from '../config'
+import { POSITIONS, TOURNAMENT, getPositionLabel } from '../config'
 import { useLang } from '../context/LanguageContext'
+import { downloadSoldPosterPNG } from '../lib/soldPoster'
 
 export default function LiveStage({
   players,
@@ -169,6 +172,12 @@ export default function LiveStage({
 
   const currentResult = currentPlayer ? results[currentPlayer.id] : null
 
+  // Detect live "BIDDING WAR!" when 2+ teams battle with 3+ bids!
+  const uniqueBiddingTeams = Array.from(new Set(bidHistory.map((b) => b.teamId)))
+    .map((id) => teams.find((t) => t.id === id))
+    .filter(Boolean)
+  const isBiddingWar = uniqueBiddingTeams.length >= 2 && bidHistory.length >= 3
+
   const callLabel =
     hammerCallStep === 1
       ? tr('ಒಂದು… (Going Once)', 'GOING ONCE! (1)')
@@ -287,11 +296,13 @@ export default function LiveStage({
         <div
           className={`relative overflow-hidden glass-gold rounded-[2rem] p-5 sm:p-8 court-grid transition-all ${
             hammerCallStep === 3
-              ? 'ring-4 ring-rose-500/80'
+              ? 'ring-4 ring-rose-500 animate-final-call'
               : hammerCallStep === 2
-              ? 'ring-4 ring-orange-400/75'
+              ? 'ring-4 ring-orange-400/80'
               : hammerCallStep === 1
-              ? 'ring-4 ring-amber-400/70'
+              ? 'ring-4 ring-amber-400/75'
+              : isBiddingWar
+              ? 'ring-2 ring-amber-400/55'
               : ''
           }`}
         >
@@ -303,18 +314,48 @@ export default function LiveStage({
             />
           )}
 
+          {/* LIVE BIDDING WAR BANNER (2+ teams battling!) */}
+          {isBiddingWar && !hammerCallStep && !stampState && (
+            <div className="relative z-20 mb-4 rounded-2xl bg-gradient-to-r from-orange-600/30 via-amber-500/25 to-rose-600/30 border border-amber-400/60 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 animate-pop">
+              <div className="flex items-center gap-2 text-amber-200 font-black text-xs sm:text-sm tracking-wide">
+                <Flame className="w-4 h-4 text-orange-400 animate-pulse" />
+                <span>
+                  {tr('ಬಿಡ್ಡಿಂಗ್ ಯುದ್ಧ!', 'BIDDING WAR!')} • {bidHistory.length}{' '}
+                  {tr('ಬಿಡ್‌ಗಳು', 'BIDS')}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {uniqueBiddingTeams.slice(-3).map((t, i) => (
+                  <span key={t.id} className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-white">
+                    {i > 0 && <span className="text-amber-300 text-[10px]">VS</span>}
+                    <span
+                      className="px-2.5 py-0.5 rounded-full border"
+                      style={{ borderColor: t.color, backgroundColor: `${t.color}33` }}
+                    >
+                      {t.name}
+                    </span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* LIVE 3-CALL IPL HAMMER BANNER */}
           {hammerCallStep && !stampState && (
             <div
-              className={`relative z-20 mb-5 rounded-2xl border-2 px-5 py-3 flex flex-wrap items-center justify-between gap-3 animate-pop ${
+              className={`relative z-20 mb-5 rounded-2xl border-2 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 animate-pop ${
                 hammerCallStep === 3
-                  ? 'bg-rose-600/30 border-rose-400 text-rose-100'
+                  ? 'bg-rose-600/35 border-rose-400 text-rose-100'
                   : hammerCallStep === 2
-                  ? 'bg-orange-500/25 border-orange-400 text-orange-100'
+                  ? 'bg-orange-500/30 border-orange-400 text-orange-100'
                   : 'bg-amber-400/25 border-amber-400 text-amber-100'
               }`}
             >
               <div className="flex items-center gap-3">
+                <Gavel
+                  key={hammerCallStep}
+                  className="w-9 h-9 text-amber-300 animate-gavel-slam shrink-0"
+                />
                 <div className="flex items-center gap-1.5">
                   {[1, 2, 3].map((n) => (
                     <span
@@ -404,16 +445,36 @@ export default function LiveStage({
               </p>
 
               {currentResult && !stampState && (
-                <div
-                  className={`mt-3 px-4 py-1.5 rounded-full text-xs font-extrabold border ${
-                    currentResult.status === 'sold'
-                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
-                      : 'bg-rose-500/20 text-rose-300 border-rose-400/40'
-                  }`}
-                >
-                  {currentResult.status === 'sold'
-                    ? tr(`ಈಗಾಗಲೇ ಮಾರಾಟವಾಗಿದೆ: ₹${currentResult.amount}`, `Already SOLD for ₹${currentResult.amount}`)
-                    : tr('ಹರಾಜಾಗಲಿಲ್ಲ (₹100/- ಮರುಪಾವತಿ)', 'Previously UNSOLD (₹100 refund)')}
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                  <div
+                    className={`px-4 py-1.5 rounded-full text-xs font-extrabold border ${
+                      currentResult.status === 'sold'
+                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
+                        : 'bg-rose-500/20 text-rose-300 border-rose-400/40'
+                    }`}
+                  >
+                    {currentResult.status === 'sold'
+                      ? tr(`ಈಗಾಗಲೇ ಮಾರಾಟವಾಗಿದೆ: ₹${currentResult.amount}`, `Already SOLD for ₹${currentResult.amount}`)
+                      : tr('ಹರಾಜಾಗಲಿಲ್ಲ (₹100/- ಮರುಪಾವತಿ)', 'Previously UNSOLD (₹100 refund)')}
+                  </div>
+                  {currentResult.status === 'sold' && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadSoldPosterPNG({
+                          player: currentPlayer,
+                          team: teams.find((t) => t.id === currentResult.teamId),
+                          amount: currentResult.amount,
+                          tournament: TOURNAMENT,
+                          lang,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-amber-400 text-slate-950 text-[11px] font-black cursor-pointer hover:brightness-110"
+                    >
+                      <Download className="w-3 h-3" />
+                      <span>{tr('SOLD ಪೋಸ್ಟರ್', 'SOLD Graphic')}</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>

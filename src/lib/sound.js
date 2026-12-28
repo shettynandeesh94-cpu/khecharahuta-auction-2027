@@ -1,4 +1,4 @@
-// Web Audio API auction sound effects (zero external files required!)
+// Web Audio API IPL Stadium Sound Engine (zero external mp3 files needed!)
 let audioCtx = null
 
 function getCtx() {
@@ -32,36 +32,50 @@ function tone(freq, start, duration, type = 'sine', volume = 0.14) {
 
 export function playBidSound(enabled = true) {
   if (!enabled) return
-  tone(660, 0, 0.09, 'triangle', 0.14)
-  tone(880, 0.05, 0.12, 'triangle', 0.12)
+  tone(660, 0, 0.08, 'triangle', 0.14)
+  tone(990, 0.045, 0.11, 'triangle', 0.13)
 }
 
 export function playSoldSound(enabled = true) {
   if (!enabled) return
-  // Crisp gavel + celebration chord
-  tone(190, 0, 0.09, 'square', 0.12)
-  tone(523.25, 0.08, 0.25, 'triangle', 0.15)
-  tone(659.25, 0.16, 0.28, 'triangle', 0.15)
-  tone(783.99, 0.24, 0.42, 'triangle', 0.16)
-  tone(1046.5, 0.34, 0.55, 'sine', 0.14)
+  // Wooden gavel slam + grand IPL stadium brass fanfare chord!
+  tone(150, 0, 0.09, 'square', 0.18)
+  tone(95, 0.02, 0.12, 'sawtooth', 0.16)
+  // Triumphant rising fanfare
+  tone(523.25, 0.12, 0.28, 'triangle', 0.15)
+  tone(659.25, 0.20, 0.30, 'triangle', 0.15)
+  tone(783.99, 0.28, 0.36, 'triangle', 0.16)
+  tone(1046.5, 0.36, 0.72, 'triangle', 0.18)
+  tone(1318.5, 0.44, 0.65, 'sine', 0.12)
 }
 
 export function playUnsoldSound(enabled = true) {
   if (!enabled) return
-  tone(280, 0, 0.16, 'sawtooth', 0.08)
-  tone(200, 0.14, 0.26, 'sawtooth', 0.08)
+  tone(260, 0, 0.18, 'sawtooth', 0.09)
+  tone(185, 0.16, 0.32, 'sawtooth', 0.09)
 }
 
 export function playGavelTap(enabled = true, step = 1) {
   if (!enabled) return
   if (step === 1) {
-    tone(220, 0, 0.08, 'triangle', 0.18)
+    // Crisp single wood knock + low tension pulse
+    tone(210, 0, 0.09, 'triangle', 0.22)
+    tone(95, 0.01, 0.14, 'sine', 0.16)
   } else if (step === 2) {
-    tone(240, 0, 0.07, 'triangle', 0.18)
-    tone(240, 0.12, 0.09, 'triangle', 0.19)
+    // Double wood knock + higher heartbeat
+    tone(235, 0, 0.08, 'triangle', 0.22)
+    tone(235, 0.14, 0.10, 'triangle', 0.22)
+    tone(110, 0.15, 0.18, 'sine', 0.18)
   } else {
-    tone(280, 0, 0.07, 'square', 0.14)
-    tone(280, 0.1, 0.07, 'square', 0.14)
-    tone(360, 0.2, 0.16, 'triangle', 0.2)
+    // Dramatic triple suspense heartbeat + sharp gavel crack!
+    tone(130, 0, 0.11, 'sawtooth', 0.12)
+    tone(145, 0.14, 0.11, 'sawtooth', 0.14)
+    tone(290, 0.28, 0.09, 'square', 0.18)
+    tone(90, 0.29, 0.28, 'triangle', 0.22)
   }
+}
+
+export function playReactionPop(enabled = true) {
+  if (!enabled) return
+  tone(780, 0, 0.06, 'sine', 0.06)
 }

@@ -3,6 +3,7 @@ import { supabase, isSupabaseConfigured } from './supabase'
 const LIVE_ROW_ID = 'live'
 const BROADCAST_CHANNEL = 'khecharahuta_auction_live_v1'
 const PRESENCE_CHANNEL = 'khecharahuta_auction_presence_v1'
+const REACTIONS_CHANNEL = 'khecharahuta_auction_reactions_v1'
 
 /**
  * Strip any private fields so viewers NEVER see phone numbers, UTRs, or receipts!
@@ -128,5 +129,43 @@ export function subscribeToViewerCount(role, onCount) {
   return () => {
     channel.untrack().catch(() => {})
     supabase.removeChannel(channel)
+  }
+}
+
+/**
+ * Real-time Live Crowd Emoji Reactions via Supabase Broadcast
+ * (Zero DB writes, zero SQL, works like JioCinema / Instagram Live!)
+ */
+export function createReactionBus(onReceive) {
+  if (!isSupabaseConfigured || !supabase) {
+    return {
+      send: (emoji) => onReceive?.({ emoji, id: `${Date.now()}-${Math.random()}` }),
+      cleanup: () => {},
+    }
+  }
+
+  const channel = supabase
+    .channel(REACTIONS_CHANNEL, {
+      config: { broadcast: { self: true } },
+    })
+    .on('broadcast', { event: 'react' }, (msg) => {
+      if (msg?.payload?.emoji) {
+        onReceive?.(msg.payload)
+      }
+    })
+    .subscribe()
+
+  return {
+    send: async (emoji) => {
+      const payload = { emoji, id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}` }
+      try {
+        await channel.send({ type: 'broadcast', event: 'react', payload })
+      } catch {
+        onReceive?.(payload)
+      }
+    },
+    cleanup: () => {
+      supabase.removeChannel(channel)
+    },
   }
 }

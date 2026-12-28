@@ -1,11 +1,14 @@
-import { Download, Printer, Trophy, RotateCcw, IndianRupee, ImageDown } from 'lucide-react'
+import { useState } from 'react'
+import { Download, Printer, Trophy, RotateCcw, IndianRupee, ImageDown, Images } from 'lucide-react'
 import { TOURNAMENT, getPositionLabel } from '../config'
 import { useLang } from '../context/LanguageContext'
 import { exportAuctionResultsCSV } from '../lib/exportCsv'
 import { downloadSoldPosterPNG } from '../lib/soldPoster'
+import { downloadTeamSquadPosterPNG, downloadAllTeamPostersPNG } from '../lib/teamSquadPoster'
 
 export default function ResultsView({ players, teams, results, teamStats, onResetAuction }) {
   const { lang, tr } = useLang()
+  const [downloadingAll, setDownloadingAll] = useState(false)
 
   const soldEntries = players
     .filter((p) => results[p.id]?.status === 'sold')
@@ -33,6 +36,33 @@ export default function ResultsView({ players, teams, results, teamStats, onRese
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={teams.length === 0 || downloadingAll}
+            onClick={async () => {
+              setDownloadingAll(true)
+              try {
+                await downloadAllTeamPostersPNG({
+                  teams,
+                  soldEntries,
+                  teamStats,
+                  tournament: TOURNAMENT,
+                  lang,
+                })
+              } finally {
+                setDownloadingAll(false)
+              }
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-xs font-black text-slate-950 cursor-pointer disabled:opacity-50 shadow"
+          >
+            <Images className="w-4 h-4" />
+            <span>
+              {downloadingAll
+                ? tr('ರಚಿಸಲಾಗುತ್ತಿದೆ...', 'Generating...')
+                : tr('ಎಲ್ಲಾ ತಂಡದ ಪೋಸ್ಟರ್', 'Download ALL Team Posters')}
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={() => exportAuctionResultsCSV(players, teams, results, lang)}
@@ -143,6 +173,22 @@ export default function ResultsView({ players, teams, results, teamStats, onRese
                 </div>
                 <span className="text-xs font-extrabold text-amber-300">₹{st.spent}</span>
               </div>
+              <button
+                type="button"
+                onClick={() =>
+                  downloadTeamSquadPosterPNG({
+                    team,
+                    squadEntries: squad,
+                    stats: st,
+                    tournament: TOURNAMENT,
+                    lang,
+                  })
+                }
+                className="w-full mb-3 py-1.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/30 border border-amber-400/40 text-[11px] font-extrabold text-amber-200 inline-flex items-center justify-center gap-1.5 cursor-pointer no-print"
+              >
+                <ImageDown className="w-3.5 h-3.5" />
+                <span>{tr('ತಂಡದ ಪೋಸ್ಟರ್ (1080×1350)', 'Squad Poster (PNG)')}</span>
+              </button>
               <div className="space-y-1.5">
                 {squad.length === 0 ? (
                   <div className="text-xs text-slate-500 italic py-2">{tr('ಯಾವುದೇ ಆಟಗಾರರಿಲ್ಲ', 'No players')}</div>

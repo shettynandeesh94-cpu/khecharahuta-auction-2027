@@ -40,12 +40,12 @@ export const TEAM_COLORS = [
 ]
 
 export const DEFAULT_TEAMS = [
-  { id: 'team-1', name: 'Team 1', owner: '', color: '#f59e0b', purse: 50000, maxPlayers: 8 },
-  { id: 'team-2', name: 'Team 2', owner: '', color: '#3b82f6', purse: 50000, maxPlayers: 8 },
-  { id: 'team-3', name: 'Team 3', owner: '', color: '#10b981', purse: 50000, maxPlayers: 8 },
-  { id: 'team-4', name: 'Team 4', owner: '', color: '#f43f5e', purse: 50000, maxPlayers: 8 },
-  { id: 'team-5', name: 'Team 5', owner: '', color: '#8b5cf6', purse: 50000, maxPlayers: 8 },
-  { id: 'team-6', name: 'Team 6', owner: '', color: '#06b6d4', purse: 50000, maxPlayers: 8 },
+  { id: 'team-1', name: 'Team 1', owner: '', pin: '1111', color: '#f59e0b', purse: 50000, maxPlayers: 8 },
+  { id: 'team-2', name: 'Team 2', owner: '', pin: '2222', color: '#3b82f6', purse: 50000, maxPlayers: 8 },
+  { id: 'team-3', name: 'Team 3', owner: '', pin: '3333', color: '#10b981', purse: 50000, maxPlayers: 8 },
+  { id: 'team-4', name: 'Team 4', owner: '', pin: '4444', color: '#f43f5e', purse: 50000, maxPlayers: 8 },
+  { id: 'team-5', name: 'Team 5', owner: '', pin: '5555', color: '#8b5cf6', purse: 50000, maxPlayers: 8 },
+  { id: 'team-6', name: 'Team 6', owner: '', pin: '6666', color: '#06b6d4', purse: 50000, maxPlayers: 8 },
 ]
 
 export const SAMPLE_PLAYERS = [

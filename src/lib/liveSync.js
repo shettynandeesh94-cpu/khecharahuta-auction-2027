@@ -4,6 +4,7 @@ const LIVE_ROW_ID = 'live'
 const BROADCAST_CHANNEL = 'khecharahuta_auction_live_v1'
 const PRESENCE_CHANNEL = 'khecharahuta_auction_presence_v1'
 const REACTIONS_CHANNEL = 'khecharahuta_auction_reactions_v1'
+const INTERACTIVE_CHANNEL = 'khecharahuta_auction_interactive_v1'
 
 /**
  * Strip any private fields so viewers NEVER see phone numbers, UTRs, or receipts!
@@ -188,6 +189,50 @@ export function createReactionBus(onReceive) {
         await channel.send({ type: 'broadcast', event: 'react', payload })
       } catch {
         onReceive?.(payload)
+      }
+    },
+    cleanup: () => {
+      supabase.removeChannel(channel)
+    },
+  }
+}
+
+/**
+ * Shared Realtime Broadcast Bus for:
+ * - Team Owner Phone-as-a-Paddle bid requests (`paddle_bid`)
+ * - Live Crowd Price Prediction votes (`poll_vote`)
+ * - Live Spin-the-Wheel broadcast trigger (`wheel_spin`)
+ * Zero SQL / zero DB writes!
+ */
+export function createInteractiveBus(handlers = {}) {
+  const dispatch = (eventName, payload) => {
+    if (eventName === 'paddle_bid') handlers.onPaddleBid?.(payload)
+    if (eventName === 'poll_vote') handlers.onPollVote?.(payload)
+    if (eventName === 'wheel_spin') handlers.onWheelSpin?.(payload)
+  }
+
+  if (!isSupabaseConfigured || !supabase) {
+    return {
+      send: (eventName, payload) => dispatch(eventName, payload),
+      cleanup: () => {},
+    }
+  }
+
+  const channel = supabase
+    .channel(INTERACTIVE_CHANNEL, {
+      config: { broadcast: { self: true } },
+    })
+    .on('broadcast', { event: 'paddle_bid' }, (msg) => dispatch('paddle_bid', msg?.payload))
+    .on('broadcast', { event: 'poll_vote' }, (msg) => dispatch('poll_vote', msg?.payload))
+    .on('broadcast', { event: 'wheel_spin' }, (msg) => dispatch('wheel_spin', msg?.payload))
+    .subscribe()
+
+  return {
+    send: async (eventName, payload) => {
+      try {
+        await channel.send({ type: 'broadcast', event: eventName, payload })
+      } catch {
+        dispatch(eventName, payload)
       }
     },
     cleanup: () => {

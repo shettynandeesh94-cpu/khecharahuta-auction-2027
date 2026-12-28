@@ -122,3 +122,22 @@ export function playReactionPop(enabled = true) {
   if (!enabled) return
   tone(780, 0, 0.06, 'sine', 0.06)
 }
+
+export function playWheelTick(enabled = true) {
+  if (!enabled) return
+  tone(1040, 0, 0.035, 'triangle', 0.1)
+}
+
+export function playWheelWin(enabled = true) {
+  if (!enabled) return
+  tone(523.25, 0, 0.14, 'triangle', 0.16)
+  tone(659.25, 0.09, 0.14, 'triangle', 0.16)
+  tone(783.99, 0.18, 0.22, 'triangle', 0.17)
+  tone(1046.5, 0.28, 0.45, 'sine', 0.18)
+}
+
+export function playPaddleAlert(enabled = true) {
+  if (!enabled) return
+  tone(880, 0, 0.08, 'sine', 0.14)
+  tone(1174, 0.09, 0.12, 'triangle', 0.15)
+}

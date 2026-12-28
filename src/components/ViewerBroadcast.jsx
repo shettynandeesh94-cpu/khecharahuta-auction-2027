@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Gavel, Users, Trophy, Lock, Languages, Volume2, VolumeX, Radio, Wifi, Eye, Flame } from 'lucide-react'
+import { Gavel, Users, Trophy, Lock, Languages, Volume2, VolumeX, Radio, Wifi, Eye, Flame, Hand } from 'lucide-react'
 import { TOURNAMENT, getPositionLabel } from '../config'
 import { useLang } from '../context/LanguageContext'
 import { buildAnnouncementText, speakAuctionLine, stopSpeaking } from '../lib/voice'
@@ -8,6 +8,34 @@ import ConfettiBurst from './ConfettiBurst'
 import LiveTicker from './LiveTicker'
 import { ReactionBar } from './FloatingReactions'
 import { BidMomentumBar, PlayerWalkoutSplash, VerdictOverlay } from './BroadcastEffects'
+import OwnerPaddleModal from './OwnerPaddleModal'
+import CrowdPollWidget from './CrowdPollWidget'
+import SpinWheelModal from './SpinWheelModal'
+
+const VOTER_ID_KEY = 'khecharahuta_viewer_id_v1'
+const MY_VOTES_KEY = 'khecharahuta_viewer_poll_votes_v1'
+
+function getOrCreateVoterId() {
+  try {
+    let id = localStorage.getItem(VOTER_ID_KEY)
+    if (!id) {
+      id = `v-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+      localStorage.setItem(VOTER_ID_KEY, id)
+    }
+    return id
+  } catch {
+    return `v-${Date.now()}`
+  }
+}
+
+function loadMyPollVotes() {
+  try {
+    const raw = localStorage.getItem(MY_VOTES_KEY)
+    return raw ? JSON.parse(raw) : {}
+  } catch {
+    return {}
+  }
+}
 
 export default function ViewerBroadcast({
   liveState,
@@ -15,6 +43,12 @@ export default function ViewerBroadcast({
   viewerCount = 0,
   onOpenOperatorLogin,
   onSendReaction,
+  onSendPaddleBid,
+  pollVotes = {},
+  onSendPollVote,
+  spinOpen = false,
+  spinCommand = null,
+  onCloseSpin,
   loading,
 }) {
   const { lang, setLang, tr } = useLang()
@@ -23,7 +57,26 @@ export default function ViewerBroadcast({
   const [confettiKey, setConfettiKey] = useState(0)
   const [pulseKey, setPulseKey] = useState(0)
   const [nowMs, setNowMs] = useState(() => Date.now())
+  const [paddleOpen, setPaddleOpen] = useState(false)
+  const [myPollVotes, setMyPollVotes] = useState(() => loadMyPollVotes())
+  const voterIdRef = useRef('')
   const lastEventIdRef = useRef('')
+
+  useEffect(() => {
+    voterIdRef.current = getOrCreateVoterId()
+  }, [])
+
+  const handleCastPollVote = (bucketId) => {
+    if (!currentPlayerId || myPollVotes[currentPlayerId]) return
+    const next = { ...myPollVotes, [currentPlayerId]: bucketId }
+    setMyPollVotes(next)
+    try {
+      localStorage.setItem(MY_VOTES_KEY, JSON.stringify(next))
+    } catch {
+      // ignore
+    }
+    onSendPollVote?.(currentPlayerId, bucketId, voterIdRef.current || getOrCreateVoterId())
+  }
 
   useEffect(() => {
     const id = setInterval(() => setNowMs(Date.now()), 1000)
@@ -221,6 +274,17 @@ export default function ViewerBroadcast({
               {audioOn ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
               <span className="hidden sm:inline">{audioOn ? tr('ಧ್ವನಿ ಆನ್', 'Sound On') : tr('ಧ್ವನಿ ಆಫ್', 'Sound Off')}</span>
             </button>
+
+            {!isTimerBroadcast && teams.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setPaddleOpen(true)}
+                className="btn-gold inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-black cursor-pointer shadow"
+              >
+                <Hand className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{tr('ತಂಡದ ಪ್ಯಾಡಲ್', 'Team Paddle')}</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -490,6 +554,22 @@ export default function ViewerBroadcast({
                     currentBid={currentBid}
                   />
 
+                  {/* #3 Live Crowd Price Prediction Game */}
+                  <CrowdPollWidget
+                    playerId={currentPlayer?.id}
+                    votesByBucket={pollVotes[currentPlayer?.id] || {}}
+                    myVote={myPollVotes[currentPlayer?.id] || ''}
+                    soldAmount={
+                      stampState?.type === 'sold'
+                        ? stampState.amount
+                        : results[currentPlayer?.id]?.status === 'sold'
+                        ? results[currentPlayer?.id]?.amount
+                        : null
+                    }
+                    canVote={true}
+                    onVote={handleCastPollVote}
+                  />
+
                   {/* Live Bid History */}
                   {bidHistory.length > 0 && (
                     <div className="rounded-2xl bg-[#040d28]/70 border border-white/10 p-4">
@@ -663,6 +743,29 @@ export default function ViewerBroadcast({
         teams={teams}
         results={results}
         showDealNews={showTickerDeals}
+      />
+
+      <OwnerPaddleModal
+        open={paddleOpen}
+        onClose={() => setPaddleOpen(false)}
+        teams={teams}
+        teamStats={teamStats}
+        currentPlayer={isTimerBroadcast ? null : currentPlayer}
+        currentBid={currentBid}
+        basePrice={basePrice}
+        leadingTeamId={leadingTeamId}
+        bidHistory={bidHistory}
+        onSendPaddleBid={onSendPaddleBid}
+      />
+
+      <SpinWheelModal
+        open={spinOpen && !isTimerBroadcast}
+        onClose={onCloseSpin}
+        allPlayers={players}
+        pendingPlayers={players.filter((p) => !results[p.id])}
+        isOperator={false}
+        soundOn={audioOn}
+        spinCommand={spinCommand}
       />
     </div>
   )

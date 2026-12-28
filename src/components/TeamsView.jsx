@@ -1,23 +1,25 @@
 import { useState } from 'react'
-import { Plus, Trash2, Edit3, Check, X, Users, Wallet } from 'lucide-react'
+import { Plus, Trash2, Edit3, Check, X, Users, Wallet, KeyRound } from 'lucide-react'
 import { TEAM_COLORS, getPositionLabel } from '../config'
 import { useLang } from '../context/LanguageContext'
+import { getDefaultPin, normalizePin } from '../lib/pinHash'
 
 export default function TeamsView({ teams, players, results, teamStats, onAddTeam, onUpdateTeam, onDeleteTeam, onReplaceAllTeams }) {
   const { lang, tr } = useLang()
   const [editingId, setEditingId] = useState(null)
-  const [draft, setDraft] = useState({ name: '', owner: '', purse: 50000, maxPlayers: 8, color: '#f59e0b' })
+  const [draft, setDraft] = useState({ name: '', owner: '', purse: 50000, maxPlayers: 8, pin: '1111', color: '#f59e0b' })
   const [adding, setAdding] = useState(false)
   const [bulkOpen, setBulkOpen] = useState(false)
   const [bulkDraft, setBulkDraft] = useState([])
 
-  const startEdit = (team) => {
+  const startEdit = (team, idx = 0) => {
     setEditingId(team.id)
     setDraft({
       name: team.name,
       owner: team.owner || '',
       purse: team.purse,
       maxPlayers: team.maxPlayers,
+      pin: team.pin || getDefaultPin(team.id, idx),
       color: team.color,
     })
   }
@@ -25,12 +27,14 @@ export default function TeamsView({ teams, players, results, teamStats, onAddTea
   const saveEdit = (e) => {
     e.preventDefault()
     if (!draft.name.trim()) return
+    const cleanPin = normalizePin(draft.pin)
     onUpdateTeam(editingId, {
       ...draft,
       name: draft.name.trim(),
       owner: draft.owner.trim(),
       purse: Number(draft.purse) || 50000,
       maxPlayers: Math.max(1, Number(draft.maxPlayers) || 8),
+      pin: cleanPin.length >= 4 ? cleanPin : getDefaultPin(editingId, 0),
     })
     setEditingId(null)
   }
@@ -38,33 +42,40 @@ export default function TeamsView({ teams, players, results, teamStats, onAddTea
   const submitAdd = (e) => {
     e.preventDefault()
     if (!draft.name.trim()) return
+    const newId = `team-${Date.now()}`
+    const cleanPin = normalizePin(draft.pin)
     onAddTeam({
-      id: `team-${Date.now()}`,
+      id: newId,
       name: draft.name.trim(),
       owner: draft.owner.trim(),
       purse: Number(draft.purse) || 50000,
       maxPlayers: Math.max(1, Number(draft.maxPlayers) || 8),
+      pin: cleanPin.length >= 4 ? cleanPin : getDefaultPin(newId, teams.length),
       color: draft.color,
     })
-    setDraft({ name: '', owner: '', purse: 50000, maxPlayers: 8, color: TEAM_COLORS[teams.length % TEAM_COLORS.length].hex })
+    setDraft({ name: '', owner: '', purse: 50000, maxPlayers: 8, pin: getDefaultPin('', teams.length + 1), color: TEAM_COLORS[teams.length % TEAM_COLORS.length].hex })
     setAdding(false)
   }
 
   const openBulkRename = () => {
-    setBulkDraft(teams.map((t) => ({ ...t })))
+    setBulkDraft(teams.map((t, idx) => ({ ...t, pin: t.pin || getDefaultPin(t.id, idx) })))
     setBulkOpen(true)
   }
 
   const saveBulkRename = (e) => {
     e.preventDefault()
     onReplaceAllTeams(
-      bulkDraft.map((t, i) => ({
-        ...t,
-        name: String(t.name || `Team ${i + 1}`).trim() || `Team ${i + 1}`,
-        owner: String(t.owner || '').trim(),
-        purse: Math.max(500, Number(t.purse) || 50000),
-        maxPlayers: Math.max(1, Number(t.maxPlayers) || 8),
-      }))
+      bulkDraft.map((t, i) => {
+        const cleanPin = normalizePin(t.pin)
+        return {
+          ...t,
+          name: String(t.name || `Team ${i + 1}`).trim() || `Team ${i + 1}`,
+          owner: String(t.owner || '').trim(),
+          purse: Math.max(500, Number(t.purse) || 50000),
+          maxPlayers: Math.max(1, Number(t.maxPlayers) || 8),
+          pin: cleanPin.length >= 4 ? cleanPin : getDefaultPin(t.id, i),
+        }
+      })
     )
     setBulkOpen(false)
   }
@@ -99,6 +110,7 @@ export default function TeamsView({ teams, players, results, teamStats, onAddTea
                 owner: '',
                 purse: 50000,
                 maxPlayers: 8,
+                pin: getDefaultPin('', teams.length),
                 color: TEAM_COLORS[teams.length % TEAM_COLORS.length].hex,
               })
               setAdding(true)
@@ -125,7 +137,7 @@ export default function TeamsView({ teams, players, results, teamStats, onAddTea
           <div className="grid md:grid-cols-2 gap-3">
             {bulkDraft.map((t, idx) => (
               <div key={t.id} className="rounded-2xl bg-[#040e29] border border-white/12 p-3 grid grid-cols-12 gap-2 items-center">
-                <span className="col-span-1 w-4 h-8 rounded-full" style={{ backgroundColor: t.color }} />
+                <span className="col-span-1 w-3.5 h-8 rounded-full" style={{ backgroundColor: t.color }} />
                 <input
                   required
                   value={t.name}
@@ -135,7 +147,7 @@ export default function TeamsView({ teams, players, results, teamStats, onAddTea
                     )
                   }
                   placeholder={`Team ${idx + 1}`}
-                  className="col-span-5 px-2.5 py-2 rounded-lg bg-slate-950/80 border border-white/15 focus:border-amber-400 text-xs font-bold text-white outline-none"
+                  className="col-span-4 px-2.5 py-2 rounded-lg bg-slate-950/80 border border-white/15 focus:border-amber-400 text-xs font-bold text-white outline-none"
                 />
                 <input
                   type="number"
@@ -148,7 +160,7 @@ export default function TeamsView({ teams, players, results, teamStats, onAddTea
                   }
                   placeholder="50000"
                   title={tr('ಪರ್ಸ್ (₹)', 'Purse (₹)')}
-                  className="col-span-4 px-2 py-2 rounded-lg bg-slate-950/80 border border-white/15 focus:border-amber-400 text-xs font-bold text-amber-300 outline-none"
+                  className="col-span-3 px-2 py-2 rounded-lg bg-slate-950/80 border border-white/15 focus:border-amber-400 text-xs font-bold text-amber-300 outline-none"
                 />
                 <input
                   type="number"
@@ -161,7 +173,20 @@ export default function TeamsView({ teams, players, results, teamStats, onAddTea
                     )
                   }
                   title={tr('ಗರಿಷ್ಠ ಆಟಗಾರರು', 'Max Squad')}
-                  className="col-span-2 px-2 py-2 rounded-lg bg-slate-950/80 border border-white/15 focus:border-amber-400 text-xs font-bold text-white outline-none text-center"
+                  className="col-span-2 px-1.5 py-2 rounded-lg bg-slate-950/80 border border-white/15 focus:border-amber-400 text-xs font-bold text-white outline-none text-center"
+                />
+                <input
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={t.pin || ''}
+                  onChange={(e) =>
+                    setBulkDraft((prev) =>
+                      prev.map((item, i) => (i === idx ? { ...item, pin: normalizePin(e.target.value) } : item))
+                    )
+                  }
+                  placeholder="PIN"
+                  title={tr('ಪ್ಯಾಡಲ್ 4-ಅಂಕಿ ಪಿನ್', 'Owner Paddle 4-digit PIN')}
+                  className="col-span-2 px-1.5 py-2 rounded-lg bg-slate-950/80 border border-amber-400/35 focus:border-amber-400 text-xs font-black text-emerald-300 outline-none text-center"
                 />
               </div>
             ))}
@@ -245,10 +270,11 @@ export default function TeamsView({ teams, players, results, teamStats, onAddTea
 
       {/* Teams Grid */}
       <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {teams.map((team) => {
+        {teams.map((team, idx) => {
           const st = teamStats[team.id] || { remainingPurse: team.purse, spent: 0, boughtCount: 0, maxSafeBid: team.purse }
           const squad = players.filter((p) => results[p.id]?.status === 'sold' && results[p.id]?.teamId === team.id)
           const pct = Math.max(0, Math.min(100, (st.remainingPurse / Math.max(1, team.purse)) * 100))
+          const teamPin = team.pin || getDefaultPin(team.id, idx)
 
           return (
             <div
@@ -270,18 +296,29 @@ export default function TeamsView({ teams, players, results, teamStats, onAddTea
                     placeholder={tr('ಮಾಲೀಕರ ಹೆಸರು', 'Owner name')}
                     className="w-full px-3 py-2 rounded-xl bg-[#040e29] border border-white/15 text-xs text-white"
                   />
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-3 gap-2">
                     <input
                       type="number"
                       value={draft.purse}
                       onChange={(e) => setDraft((d) => ({ ...d, purse: e.target.value }))}
-                      className="px-3 py-2 rounded-xl bg-[#040e29] border border-white/15 text-xs text-white"
+                      title={tr('ಪರ್ಸ್', 'Purse')}
+                      className="px-2.5 py-2 rounded-xl bg-[#040e29] border border-white/15 text-xs text-white"
                     />
                     <input
                       type="number"
                       value={draft.maxPlayers}
                       onChange={(e) => setDraft((d) => ({ ...d, maxPlayers: e.target.value }))}
-                      className="px-3 py-2 rounded-xl bg-[#040e29] border border-white/15 text-xs text-white"
+                      title={tr('ಗರಿಷ್ಠ ಆಟಗಾರರು', 'Max Squad')}
+                      className="px-2.5 py-2 rounded-xl bg-[#040e29] border border-white/15 text-xs text-white"
+                    />
+                    <input
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={draft.pin}
+                      onChange={(e) => setDraft((d) => ({ ...d, pin: normalizePin(e.target.value) }))}
+                      placeholder="PIN"
+                      title={tr('ಪ್ಯಾಡಲ್ ಪಿನ್', 'Owner Paddle PIN')}
+                      className="px-2.5 py-2 rounded-xl bg-[#040e29] border border-emerald-400/40 text-xs font-black text-emerald-300 text-center"
                     />
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -311,11 +348,20 @@ export default function TeamsView({ teams, players, results, teamStats, onAddTea
                       <span className="w-4 h-10 rounded-full shrink-0" style={{ backgroundColor: team.color }} />
                       <div className="min-w-0">
                         <h3 className="font-display text-xl font-extrabold text-white truncate">{team.name}</h3>
-                        <p className="text-xs text-slate-400 truncate">{team.owner || '-'}</p>
+                        <p className="text-xs text-slate-400 truncate flex items-center gap-2">
+                          <span>{team.owner || '-'}</span>
+                          <span
+                            title={tr('ತಂಡದ ಮಾಲೀಕರ ಫೋನ್ ಪ್ಯಾಡಲ್ ಪಿನ್ (ಖಾಸಗಿ)', 'Private Owner Phone-Paddle PIN')}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/35 text-[10px] font-black text-emerald-300"
+                          >
+                            <KeyRound className="w-2.5 h-2.5" />
+                            <span>{teamPin}</span>
+                          </span>
+                        </p>
                       </div>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
-                      <button type="button" onClick={() => startEdit(team)} className="p-2 rounded-lg bg-white/8 hover:bg-white/16 text-amber-300 cursor-pointer">
+                      <button type="button" onClick={() => startEdit(team, idx)} className="p-2 rounded-lg bg-white/8 hover:bg-white/16 text-amber-300 cursor-pointer">
                         <Edit3 className="w-3.5 h-3.5" />
                       </button>
                       <button

@@ -14,11 +14,13 @@ import {
   Square,
   Flame,
   Download,
+  Disc3,
 } from 'lucide-react'
 import { POSITIONS, TOURNAMENT, getPositionLabel } from '../config'
 import { useLang } from '../context/LanguageContext'
 import { downloadSoldPosterPNG } from '../lib/soldPoster'
 import { BidMomentumBar, VerdictOverlay } from './BroadcastEffects'
+import CrowdPollWidget from './CrowdPollWidget'
 
 export default function LiveStage({
   players,
@@ -36,6 +38,8 @@ export default function LiveStage({
   setPositionFilter,
   stampState,
   hammerCallStep,
+  pollVotes = {},
+  onOpenWheel,
   onSelectPlayer,
   onSelectTeam,
   onRaiseBid,
@@ -239,6 +243,16 @@ export default function LiveStage({
           >
             <Volume2 className="w-3.5 h-3.5" />
             <span>{tr('ಅನೌನ್ಸ್ (A)', 'Announce')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenWheel}
+            disabled={pendingPlayers.length === 0}
+            className="btn-gold inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black cursor-pointer disabled:opacity-40 shadow"
+          >
+            <Disc3 className="w-3.5 h-3.5" />
+            <span>{tr('ಚಕ್ರ ತಿರುಗಿಸಿ', 'Spin Wheel')}</span>
           </button>
 
           <button
@@ -516,6 +530,20 @@ export default function LiveStage({
                 teams={teams}
                 basePrice={basePrice}
                 currentBid={currentBid}
+              />
+
+              {/* #3 Live Crowd Price Prediction Poll Totals (Read-only on Operator stage) */}
+              <CrowdPollWidget
+                playerId={currentPlayer?.id}
+                votesByBucket={pollVotes[currentPlayer?.id] || {}}
+                soldAmount={
+                  stampState?.type === 'sold'
+                    ? stampState.amount
+                    : currentResult?.status === 'sold'
+                    ? currentResult.amount
+                    : null
+                }
+                canVote={false}
               />
 
               {/* Manual Increment Buttons + Exact Bid Amount Text Field */}

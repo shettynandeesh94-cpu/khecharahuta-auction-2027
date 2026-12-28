@@ -204,30 +204,30 @@
   position: fixed;
   top: -120px;
   left: -80px;
-  width: 520px;
-  height: 110vh;
-  background: linear-gradient(180deg, rgba(147, 197, 253, 0.24), rgba(59, 130, 246, 0.08) 45%, transparent 80%);
-  clip-path: polygon(25% 0%, 45% 0%, 100% 100%, 0% 100%);
+  width: 600px;
+  height: 112vh;
+  background: linear-gradient(180deg, rgba(147, 197, 253, 0.36), rgba(59, 130, 246, 0.14) 48%, transparent 84%);
+  clip-path: polygon(22% 0%, 48% 0%, 100% 100%, 0% 100%);
   transform-origin: 35% 0%;
-  filter: blur(22px);
+  filter: blur(18px);
   pointer-events: none;
   z-index: 0;
-  animation: beamSweepLeft 14s ease-in-out infinite;
+  animation: beamSweepLeft 9s ease-in-out infinite;
 }
 
 .stadium-beam-right {
   position: fixed;
   top: -120px;
   right: -80px;
-  width: 520px;
-  height: 110vh;
-  background: linear-gradient(180deg, rgba(253, 224, 71, 0.2), rgba(245, 158, 11, 0.06) 45%, transparent 80%);
-  clip-path: polygon(55% 0%, 75% 0%, 100% 100%, 0% 100%);
+  width: 600px;
+  height: 112vh;
+  background: linear-gradient(180deg, rgba(253, 224, 71, 0.32), rgba(245, 158, 11, 0.12) 48%, transparent 84%);
+  clip-path: polygon(52% 0%, 78% 0%, 100% 100%, 0% 100%);
   transform-origin: 65% 0%;
-  filter: blur(22px);
+  filter: blur(18px);
   pointer-events: none;
   z-index: 0;
-  animation: beamSweepRight 16s ease-in-out infinite;
+  animation: beamSweepRight 11s ease-in-out infinite;
 }
 
 /* Slow spinning sunburst behind SOLD victory card */

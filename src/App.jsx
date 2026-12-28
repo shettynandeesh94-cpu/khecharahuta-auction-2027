@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Gavel, Users, ListChecks, Trophy, Database, Volume2, VolumeX, Languages, Mic, LogOut, Radio, Eye, Clock, Trash2 } from 'lucide-react'
+import { Gavel, Users, ListChecks, Trophy, Database, Volume2, VolumeX, Languages, Mic, LogOut, Radio, Eye, Clock, Trash2, Hand, CheckCircle2, X } from 'lucide-react'
 import { DEFAULT_TEAMS, SAMPLE_PLAYERS, TOURNAMENT } from './config'
 import { useLang } from './context/LanguageContext'
 import { supabase, isSupabaseConfigured } from './lib/supabase'
-import { playBidSound, playSoldSound, playUnsoldSound, playGavelTap, playReactionPop } from './lib/sound'
+import { playBidSound, playSoldSound, playUnsoldSound, playGavelTap, playReactionPop, playPaddleAlert } from './lib/sound'
 import { buildAnnouncementText, speakAuctionLineAsync, stopSpeaking } from './lib/voice'
+import { getDefaultPin, hashTeamPin } from './lib/pinHash'
 import {
   fetchLiveState,
   publishLiveState,
@@ -13,6 +14,7 @@ import {
   subscribeToLiveState,
   subscribeToViewerCount,
   createReactionBus,
+  createInteractiveBus,
 } from './lib/liveSync'
 import LiveStage from './components/LiveStage'
 import TeamsView from './components/TeamsView'
@@ -24,6 +26,7 @@ import ConfettiBurst from './components/ConfettiBurst'
 import AuctionLoginGate from './components/AuctionLoginGate'
 import ViewerBroadcast from './components/ViewerBroadcast'
 import LiveTicker from './components/LiveTicker'
+import SpinWheelModal from './components/SpinWheelModal'
 import { FloatingReactionsOverlay } from './components/FloatingReactions'
 import { PlayerWalkoutSplash } from './components/BroadcastEffects'
 
@@ -72,11 +75,26 @@ export default function App() {
   const [floatingReactions, setFloatingReactions] = useState([])
   const [lastEvent, setLastEvent] = useState(null)
   const reactionBusRef = useRef(null)
+  const interactiveBusRef = useRef(null)
+
+  // Interactive features (#1 Spin Wheel, #2 Owner Paddle, #3 Crowd Poll)
+  const [wheelOpen, setWheelOpen] = useState(false)
+  const [spinCommand, setSpinCommand] = useState(null)
+  const [pendingPaddleBid, setPendingPaddleBid] = useState(null)
+  const [pollVotes, setPollVotes] = useState({})
+  const seenVoteIdsRef = useRef(new Set())
+  const authEmailRef = useRef('')
+  const soundOnRef = useRef(true)
 
   const [tab, setTab] = useState('stage')
   const [players, setPlayers] = useState(() => saved?.players || SAMPLE_PLAYERS)
   const [source, setSource] = useState(() => saved?.source || 'demo')
-  const [teams, setTeams] = useState(() => saved?.teams || DEFAULT_TEAMS)
+  const [teams, setTeams] = useState(() =>
+    (saved?.teams || DEFAULT_TEAMS).map((t, idx) => ({
+      ...t,
+      pin: t.pin || getDefaultPin(t.id, idx),
+    }))
+  )
   const [results, setResults] = useState(() => saved?.results || {})
   const [basePrice, setBasePrice] = useState(() => saved?.basePrice || 1000)
   const [currentPlayerId, setCurrentPlayerId] = useState(
@@ -194,6 +212,71 @@ export default function App() {
     [soundOn]
   )
 
+  useEffect(() => {
+    authEmailRef.current = authEmail
+  }, [authEmail])
+
+  useEffect(() => {
+    soundOnRef.current = soundOn
+  }, [soundOn])
+
+  // Interactive Realtime Bus: #1 Spin Wheel, #2 Owner Paddle Bid, #3 Crowd Poll Votes
+  useEffect(() => {
+    const bus = createInteractiveBus({
+      onPaddleBid: (payload) => {
+        if (!payload?.id || !payload?.teamId || !payload?.amount) return
+        if (!authEmailRef.current) return // Only operator sees approval banner
+        setPendingPaddleBid(payload)
+        playPaddleAlert(soundOnRef.current)
+      },
+      onPollVote: (payload) => {
+        if (!payload?.playerId || !payload?.bucketId) return
+        const voteKey = payload.voterId ? `${payload.playerId}:${payload.voterId}` : payload.id
+        if (voteKey && seenVoteIdsRef.current.has(voteKey)) return
+        if (voteKey) seenVoteIdsRef.current.add(voteKey)
+        setPollVotes((prev) => {
+          const cur = prev[payload.playerId] || {}
+          return {
+            ...prev,
+            [payload.playerId]: {
+              ...cur,
+              [payload.bucketId]: Number(cur[payload.bucketId] || 0) + 1,
+            },
+          }
+        })
+      },
+      onWheelSpin: (payload) => {
+        if (!payload?.ts || !Array.isArray(payload?.sliceIds)) return
+        setSpinCommand(payload)
+        if (!authEmailRef.current) {
+          setWheelOpen(true)
+        }
+      },
+    })
+    interactiveBusRef.current = bus
+    return () => {
+      bus.cleanup()
+      interactiveBusRef.current = null
+    }
+  }, [])
+
+  const handleSendPaddleBid = useCallback((payload) => {
+    interactiveBusRef.current?.send('paddle_bid', payload)
+  }, [])
+
+  const handleSendPollVote = useCallback((playerId, bucketId, voterId) => {
+    interactiveBusRef.current?.send('poll_vote', {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      playerId,
+      bucketId,
+      voterId,
+    })
+  }, [])
+
+  const handleTriggerWheelSpin = useCallback((payload) => {
+    interactiveBusRef.current?.send('wheel_spin', payload)
+  }, [])
+
   const emitEvent = useCallback((type, payload) => {
     setLastEvent({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, type, payload })
   }, [])
@@ -214,12 +297,13 @@ export default function App() {
           broadcastMode: 'live',
           showDealNews: showTickerDeals,
           players: players.map(sanitizePlayerForPublic).filter(Boolean),
-          teams: teams.map((t) => ({
+          teams: teams.map((t, idx) => ({
             id: t.id,
             name: t.name,
             color: t.color,
             purse: t.purse,
             maxPlayers: t.maxPlayers,
+            pinHash: hashTeamPin(t.pin || getDefaultPin(t.id, idx), t.id),
           })),
           results,
           basePrice,
@@ -321,6 +405,9 @@ export default function App() {
     setCurrentBid(basePrice)
     setShowTickerDeals(false)
     setLastEvent(null)
+    setPendingPaddleBid(null)
+    setPollVotes({})
+    seenVoteIdsRef.current.clear()
     if (!broadcastLive) {
       await clearLiveBroadcastToTimer().catch(() => {})
     }
@@ -427,6 +514,7 @@ export default function App() {
       setLeadingTeamId(null)
       setSelectedTeamId(null)
       setBidHistory([])
+      setPendingPaddleBid(null)
     },
     [basePrice, clearHammerTimers]
   )
@@ -717,6 +805,12 @@ export default function App() {
           loading={viewerLoading}
           viewerCount={viewerCount}
           onSendReaction={handleSendReaction}
+          onSendPaddleBid={handleSendPaddleBid}
+          pollVotes={pollVotes}
+          onSendPollVote={handleSendPollVote}
+          spinOpen={wheelOpen}
+          spinCommand={spinCommand}
+          onCloseSpin={() => setWheelOpen(false)}
           onOpenOperatorLogin={() => setShowLoginModal(true)}
         />
       </>
@@ -725,6 +819,9 @@ export default function App() {
 
   // LOGGED-IN ORGANIZER ONLY: Full Operator Control Console + Live Broadcast!
   const currentPlayerObj = players.find((p) => p.id === currentPlayerId) || null
+  const pendingPlayersForWheel = players.filter(
+    (p) => !results[p.id] && (positionFilter === 'ALL' || p.position === positionFilter)
+  )
   return (
     <div className="min-h-screen flex flex-col relative">
       {/* Sweeping Stadium Floodlight Beams */}
@@ -969,6 +1066,54 @@ export default function App() {
       </header>
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-5 sm:py-6">
+        {/* #2 Incoming Team Owner Phone-as-a-Paddle Approval Banner */}
+        {pendingPaddleBid && (
+          <div className="mb-4 rounded-2xl bg-gradient-to-r from-amber-500/30 via-yellow-400/25 to-emerald-500/30 border-2 border-amber-300 px-4 py-3 flex flex-wrap items-center justify-between gap-3 animate-pop shadow-[0_0_32px_rgba(250,204,21,0.35)] no-print">
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 text-slate-950 font-black shadow"
+                style={{ backgroundColor: pendingPaddleBid.teamColor || '#facc15' }}
+              >
+                <Hand className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[11px] font-black text-amber-200 uppercase tracking-wider">
+                  {tr('ಪ್ಯಾಡಲ್ ಬಿಡ್ ವಿನಂತಿ!', 'INCOMING PADDLE BID!')}
+                </div>
+                <div className="font-display text-lg sm:text-xl font-extrabold text-white truncate">
+                  {pendingPaddleBid.teamName} →{' '}
+                  <span className="text-amber-300">
+                    ₹{Number(pendingPaddleBid.amount).toLocaleString('en-IN')}
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const req = pendingPaddleBid
+                  setPendingPaddleBid(null)
+                  if (req.playerId && req.playerId !== currentPlayerId) return
+                  handleRaiseBid(req.teamId, Number(req.amount))
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-black cursor-pointer shadow"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>{tr('ಬಿಡ್ ಒಪ್ಪಿ', 'Confirm Bid')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingPaddleBid(null)}
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-black/35 hover:bg-black/55 border border-white/20 text-xs font-bold text-slate-200 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+                <span>{tr('ತಿರಸ್ಕರಿಸಿ', 'Dismiss')}</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {tab === 'stage' && (
           <LiveStage
             players={players}
@@ -989,6 +1134,8 @@ export default function App() {
             setPositionFilter={setPositionFilter}
             stampState={stampState}
             hammerCallStep={hammerCallStep}
+            pollVotes={pollVotes}
+            onOpenWheel={() => setWheelOpen(true)}
             onSelectPlayer={(id) => resetStageBid(id)}
             onSelectTeam={handleSelectTeam}
             onRaiseBid={handleRaiseBid}
@@ -1071,6 +1218,17 @@ export default function App() {
         onClose={() => setVoiceModalOpen(false)}
         settings={voiceSettings}
         onChange={setVoiceSettings}
+      />
+      <SpinWheelModal
+        open={wheelOpen}
+        onClose={() => setWheelOpen(false)}
+        allPlayers={players}
+        pendingPlayers={pendingPlayersForWheel}
+        isOperator={true}
+        soundOn={soundOn}
+        spinCommand={spinCommand}
+        onTriggerSpin={handleTriggerWheelSpin}
+        onPickWinner={(id) => resetStageBid(id)}
       />
     </div>
   )

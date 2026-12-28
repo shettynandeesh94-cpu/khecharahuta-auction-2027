@@ -24,6 +24,7 @@ import AuctionLoginGate from './components/AuctionLoginGate'
 import ViewerBroadcast from './components/ViewerBroadcast'
 import LiveTicker from './components/LiveTicker'
 import { FloatingReactionsOverlay } from './components/FloatingReactions'
+import { PlayerWalkoutSplash } from './components/BroadcastEffects'
 
 const STATE_KEY = 'khecharahuta_auction_arena_state_v2'
 const VOICE_KEY = 'khecharahuta_auction_voice_v1'
@@ -667,10 +668,15 @@ export default function App() {
   }
 
   // LOGGED-IN ORGANIZER ONLY: Full Operator Control Console + Live Broadcast!
+  const currentPlayerObj = players.find((p) => p.id === currentPlayerId) || null
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-screen flex flex-col relative">
+      {/* Sweeping Stadium Floodlight Beams */}
+      <div className="stadium-beam-left no-print" aria-hidden="true" />
+      <div className="stadium-beam-right no-print" aria-hidden="true" />
       <ConfettiBurst triggerKey={confettiKey} />
       <FloatingReactionsOverlay reactions={floatingReactions} />
+      {tab === 'stage' && <PlayerWalkoutSplash player={currentPlayerObj} basePrice={basePrice} />}
 
       <header className="sticky top-0 z-40 bg-[#040c24]/92 backdrop-blur-xl border-b border-amber-400/25 no-print">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">

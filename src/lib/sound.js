@@ -36,17 +36,60 @@ export function playBidSound(enabled = true) {
   tone(990, 0.045, 0.11, 'triangle', 0.13)
 }
 
+/**
+ * Synthesized stadium crowd cheer / applause swell (zero mp3 files!)
+ */
+function playCrowdCheer(duration = 1.9, volume = 0.08) {
+  const ctx = getCtx()
+  if (!ctx) return
+  try {
+    const sampleRate = ctx.sampleRate
+    const length = Math.floor(sampleRate * duration)
+    const buffer = ctx.createBuffer(1, length, sampleRate)
+    const data = buffer.getChannelData(0)
+    // Filtered pink-ish noise gives natural roaring applause texture
+    let b0 = 0, b1 = 0, b2 = 0
+    for (let i = 0; i < length; i++) {
+      const white = Math.random() * 2 - 1
+      b0 = 0.997 * b0 + white * 0.029
+      b1 = 0.985 * b1 + white * 0.032
+      b2 = 0.95 * b2 + white * 0.048
+      data[i] = (b0 + b1 + b2 + white * 0.14) * 0.45
+    }
+    const src = ctx.createBufferSource()
+    src.buffer = buffer
+
+    const filter = ctx.createBiquadFilter()
+    filter.type = 'bandpass'
+    filter.frequency.setValueAtTime(1100, ctx.currentTime)
+    filter.Q.setValueAtTime(0.65, ctx.currentTime)
+
+    const gain = ctx.createGain()
+    gain.gain.setValueAtTime(0.0001, ctx.currentTime)
+    gain.gain.exponentialRampToValueAtTime(volume, ctx.currentTime + 0.18)
+    gain.gain.setValueAtTime(volume * 0.85, ctx.currentTime + duration * 0.5)
+    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + duration)
+
+    src.connect(filter)
+    filter.connect(gain)
+    gain.connect(ctx.destination)
+    src.start()
+  } catch {
+    // ignore
+  }
+}
+
 export function playSoldSound(enabled = true) {
   if (!enabled) return
-  // Wooden gavel slam + grand IPL stadium brass fanfare chord!
-  tone(150, 0, 0.09, 'square', 0.18)
-  tone(95, 0.02, 0.12, 'sawtooth', 0.16)
-  // Triumphant rising fanfare
-  tone(523.25, 0.12, 0.28, 'triangle', 0.15)
-  tone(659.25, 0.20, 0.30, 'triangle', 0.15)
-  tone(783.99, 0.28, 0.36, 'triangle', 0.16)
-  tone(1046.5, 0.36, 0.72, 'triangle', 0.18)
-  tone(1318.5, 0.44, 0.65, 'sine', 0.12)
+  // Wooden gavel slam + grand IPL stadium brass fanfare + roaring crowd cheer!
+  tone(145, 0, 0.09, 'square', 0.2)
+  tone(90, 0.02, 0.14, 'sawtooth', 0.18)
+  tone(523.25, 0.12, 0.30, 'triangle', 0.16)
+  tone(659.25, 0.20, 0.32, 'triangle', 0.16)
+  tone(783.99, 0.28, 0.40, 'triangle', 0.17)
+  tone(1046.5, 0.36, 0.80, 'triangle', 0.19)
+  tone(1318.5, 0.44, 0.70, 'sine', 0.13)
+  playCrowdCheer(2.1, 0.14)
 }
 
 export function playUnsoldSound(enabled = true) {

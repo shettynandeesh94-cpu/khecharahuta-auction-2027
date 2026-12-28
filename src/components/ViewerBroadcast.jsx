@@ -7,6 +7,7 @@ import { playBidSound, playSoldSound, playUnsoldSound, playGavelTap } from '../l
 import ConfettiBurst from './ConfettiBurst'
 import LiveTicker from './LiveTicker'
 import { ReactionBar } from './FloatingReactions'
+import { BidMomentumBar, PlayerWalkoutSplash, VerdictOverlay } from './BroadcastEffects'
 
 export default function ViewerBroadcast({
   liveState,
@@ -133,8 +134,12 @@ export default function ViewerBroadcast({
       : ''
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-screen flex flex-col relative">
+      {/* Sweeping Stadium Floodlight Beams */}
+      <div className="stadium-beam-left" aria-hidden="true" />
+      <div className="stadium-beam-right" aria-hidden="true" />
       <ConfettiBurst triggerKey={confettiKey} />
+      <PlayerWalkoutSplash player={currentPlayer} basePrice={basePrice} />
 
       {/* Public Live Broadcast Header */}
       <header className="sticky top-0 z-40 bg-[#040c24]/92 backdrop-blur-xl border-b border-amber-400/25">
@@ -391,27 +396,13 @@ export default function ViewerBroadcast({
                 </div>
               )}
 
-              {/* SOLD / UNSOLD Stamp */}
-              {stampState && (
-                <div className="absolute inset-0 z-30 bg-slate-950/55 backdrop-blur-[2px] flex items-center justify-center pointer-events-none">
-                  <div
-                    className={`animate-stamp px-10 py-5 rounded-3xl border-[6px] text-center shadow-2xl ${
-                      stampState.type === 'sold'
-                        ? 'border-emerald-400 bg-emerald-950/90 text-emerald-300'
-                        : 'border-rose-400 bg-rose-950/90 text-rose-300'
-                    }`}
-                  >
-                    <div className="font-display text-5xl sm:text-7xl font-black tracking-wider">
-                      {stampState.type === 'sold' ? tr('ಮಾರಾಟ!', 'SOLD!') : tr('ಹರಾಜಾಗಲಿಲ್ಲ', 'UNSOLD')}
-                    </div>
-                    {stampState.type === 'sold' && (
-                      <div className="text-lg sm:text-2xl font-extrabold text-amber-300 mt-1">
-                        {stampState.teamName} • ₹{Number(stampState.amount || 0).toLocaleString('en-IN')}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
+              {/* Full-Screen Broadcast SOLD / UNSOLD Victory Card */}
+              <VerdictOverlay
+                stampState={stampState}
+                player={currentPlayer}
+                team={leadingTeam}
+                basePrice={basePrice}
+              />
 
               <div className="relative z-10 grid lg:grid-cols-12 gap-6 items-center">
                 {/* Player Spotlight */}
@@ -488,6 +479,14 @@ export default function ViewerBroadcast({
                       )}
                     </div>
                   </div>
+
+                  {/* Live Bid Momentum & Escalation Bar */}
+                  <BidMomentumBar
+                    bidHistory={bidHistory}
+                    teams={teams}
+                    basePrice={basePrice}
+                    currentBid={currentBid}
+                  />
 
                   {/* Live Bid History */}
                   {bidHistory.length > 0 && (

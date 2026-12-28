@@ -179,6 +179,84 @@
   animation: spotlightPulse 1.1s ease-in-out infinite;
 }
 
+/* Dramatic pulsing ring during Final Call */
+@keyframes spotlightPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.55), 0 0 60px rgba(244, 63, 94, 0.3); }
+  50% { box-shadow: 0 0 0 14px rgba(244, 63, 94, 0), 0 0 90px rgba(244, 63, 94, 0.55); }
+}
+
+.animate-final-call {
+  animation: spotlightPulse 1.1s ease-in-out infinite;
+}
+
+/* Sweeping stadium floodlight beams for TV-studio realism */
+@keyframes beamSweepLeft {
+  0%, 100% { transform: rotate(-14deg); opacity: 0.32; }
+  50% { transform: rotate(8deg); opacity: 0.55; }
+}
+
+@keyframes beamSweepRight {
+  0%, 100% { transform: rotate(14deg); opacity: 0.32; }
+  50% { transform: rotate(-8deg); opacity: 0.55; }
+}
+
+.stadium-beam-left {
+  position: fixed;
+  top: -120px;
+  left: -80px;
+  width: 520px;
+  height: 110vh;
+  background: linear-gradient(180deg, rgba(147, 197, 253, 0.24), rgba(59, 130, 246, 0.08) 45%, transparent 80%);
+  clip-path: polygon(25% 0%, 45% 0%, 100% 100%, 0% 100%);
+  transform-origin: 35% 0%;
+  filter: blur(22px);
+  pointer-events: none;
+  z-index: 0;
+  animation: beamSweepLeft 14s ease-in-out infinite;
+}
+
+.stadium-beam-right {
+  position: fixed;
+  top: -120px;
+  right: -80px;
+  width: 520px;
+  height: 110vh;
+  background: linear-gradient(180deg, rgba(253, 224, 71, 0.2), rgba(245, 158, 11, 0.06) 45%, transparent 80%);
+  clip-path: polygon(55% 0%, 75% 0%, 100% 100%, 0% 100%);
+  transform-origin: 65% 0%;
+  filter: blur(22px);
+  pointer-events: none;
+  z-index: 0;
+  animation: beamSweepRight 16s ease-in-out infinite;
+}
+
+/* Slow spinning sunburst behind SOLD victory card */
+@keyframes spinRays {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.sunburst-rays {
+  background: repeating-conic-gradient(
+    from 0deg,
+    rgba(255, 255, 255, 0.12) 0deg 10deg,
+    transparent 10deg 20deg
+  );
+  animation: spinRays 22s linear infinite;
+}
+
+/* TV Broadcast Walk-Out swipe reveal */
+@keyframes walkoutSlide {
+  0% { opacity: 0; transform: scale(1.06) translateY(14px); filter: blur(6px); }
+  18% { opacity: 1; transform: scale(1) translateY(0); filter: blur(0); }
+  82% { opacity: 1; transform: scale(1) translateY(0); }
+  100% { opacity: 0; transform: scale(0.96) translateY(-10px); }
+}
+
+.animate-walkout {
+  animation: walkoutSlide 2.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @media print {
   body {
     background: #fff !important;

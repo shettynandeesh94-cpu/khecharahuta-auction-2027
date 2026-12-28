@@ -18,6 +18,7 @@ import {
 import { POSITIONS, TOURNAMENT, getPositionLabel } from '../config'
 import { useLang } from '../context/LanguageContext'
 import { downloadSoldPosterPNG } from '../lib/soldPoster'
+import { BidMomentumBar, VerdictOverlay } from './BroadcastEffects'
 
 export default function LiveStage({
   players,
@@ -388,27 +389,13 @@ export default function LiveStage({
             </div>
           )}
 
-          {/* Dramatic SOLD / UNSOLD Stamp Overlay */}
-          {stampState && (
-            <div className="absolute inset-0 z-30 bg-slate-950/55 backdrop-blur-[2px] flex items-center justify-center pointer-events-none">
-              <div
-                className={`animate-stamp px-10 py-5 rounded-3xl border-[6px] text-center shadow-2xl ${
-                  stampState.type === 'sold'
-                    ? 'border-emerald-400 bg-emerald-950/90 text-emerald-300'
-                    : 'border-rose-400 bg-rose-950/90 text-rose-300'
-                }`}
-              >
-                <div className="font-display text-5xl sm:text-7xl font-black tracking-wider">
-                  {stampState.type === 'sold' ? tr('ಮಾರಾಟ!', 'SOLD!') : tr('ಹರಾಜಾಗಲಿಲ್ಲ', 'UNSOLD')}
-                </div>
-                {stampState.type === 'sold' && (
-                  <div className="text-lg sm:text-2xl font-extrabold text-amber-300 mt-1">
-                    {stampState.teamName} • ₹{stampState.amount}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
+          {/* Full-Screen Broadcast SOLD / UNSOLD Victory Card */}
+          <VerdictOverlay
+            stampState={stampState}
+            player={currentPlayer}
+            team={leadingTeam}
+            basePrice={basePrice}
+          />
 
           <div className="relative z-10 grid lg:grid-cols-12 gap-6 items-center">
             {/* LEFT: Giant Player Spotlight Card */}
@@ -522,6 +509,14 @@ export default function LiveStage({
                   )}
                 </div>
               </div>
+
+              {/* Live Bid Momentum & Escalation Multiplier Bar */}
+              <BidMomentumBar
+                bidHistory={bidHistory}
+                teams={teams}
+                basePrice={basePrice}
+                currentBid={currentBid}
+              />
 
               {/* Manual Increment Buttons + Exact Bid Amount Text Field */}
               <div className="space-y-2.5 no-print">

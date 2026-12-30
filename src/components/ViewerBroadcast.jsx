@@ -3,11 +3,11 @@ import { Gavel, Users, Trophy, Lock, Languages, Volume2, VolumeX, Radio, Wifi, E
 import { TOURNAMENT, getPositionLabel } from '../config'
 import { useLang } from '../context/LanguageContext'
 import { buildAnnouncementText, speakAuctionLine, stopSpeaking } from '../lib/voice'
-import { playBidSound, playSoldSound, playUnsoldSound, playGavelTap } from '../lib/sound'
+import { playBidSound, playSoldSound, playUnsoldSound, playGavelTap, playPowerBidBoom, playRecordSiren, triggerHaptic } from '../lib/sound'
 import ConfettiBurst from './ConfettiBurst'
 import LiveTicker from './LiveTicker'
 import { ReactionBar } from './FloatingReactions'
-import { BidMomentumBar, PlayerWalkoutSplash, VerdictOverlay } from './BroadcastEffects'
+import { BidMomentumBar, PlayerWalkoutSplash, VerdictOverlay, PowerBidShockwave, RecordBidBanner, BiddingWarFaceOff } from './BroadcastEffects'
 import OwnerPaddleModal from './OwnerPaddleModal'
 import CrowdPollWidget from './CrowdPollWidget'
 import SpinWheelModal from './SpinWheelModal'
@@ -47,6 +47,7 @@ export default function ViewerBroadcast({
   onSendPaddleBid,
   pollVotes = {},
   onSendPollVote,
+  onViewerAudioChange,
   spinOpen = false,
   spinCommand = null,
   onCloseSpin,
@@ -57,12 +58,20 @@ export default function ViewerBroadcast({
   const [audioOn, setAudioOn] = useState(false) // viewers tap once to enable sound cleanly
   const [confettiKey, setConfettiKey] = useState(0)
   const [pulseKey, setPulseKey] = useState(0)
+  const [powerBidEvent, setPowerBidEvent] = useState(null)
+  const [shakeKey, setShakeKey] = useState(0)
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [paddleOpen, setPaddleOpen] = useState(false)
   const [reelOpen, setReelOpen] = useState(false)
   const [myPollVotes, setMyPollVotes] = useState(() => loadMyPollVotes())
   const voterIdRef = useRef('')
   const lastEventIdRef = useRef('')
+  const lastPowerKeyRef = useRef('')
+  const lastRecordPlayerRef = useRef('')
+
+  useEffect(() => {
+    onViewerAudioChange?.(audioOn)
+  }, [audioOn, onViewerAudioChange])
 
   useEffect(() => {
     voterIdRef.current = getOrCreateVoterId()
@@ -147,24 +156,67 @@ export default function ViewerBroadcast({
     [players, results]
   )
 
+  const maxSoldAmount = useMemo(() => {
+    let max = 0
+    for (const r of Object.values(results || {})) {
+      if (r?.status === 'sold' && Number(r.amount) > max) max = Number(r.amount)
+    }
+    return max
+  }, [results])
+
   useEffect(() => {
     setPulseKey((k) => k + 1)
   }, [currentBid])
 
-  // Trigger confetti & optional audio on viewer phones whenever a new live event arrives!
+  // #1 Power Bid Shockwave on ALL Viewer phones!
+  useEffect(() => {
+    if (!currentPlayerId || bidHistory.length === 0) return
+    const latest = bidHistory[bidHistory.length - 1]
+    const prevAmt = bidHistory.length >= 2 ? Number(bidHistory[bidHistory.length - 2].amount) : Number(basePrice || 0)
+    const jump = Number(latest?.amount || 0) - prevAmt
+    const eventKey = `${currentPlayerId}:${bidHistory.length}:${latest?.amount}`
+    if (jump >= 2000 && eventKey !== lastPowerKeyRef.current) {
+      lastPowerKeyRef.current = eventKey
+      const team = teamMap[latest.teamId]
+      setPowerBidEvent({ id: eventKey, jump, teamName: team?.name || 'Team' })
+      setShakeKey((k) => k + 1)
+      if (audioOn) playPowerBidBoom(true)
+      triggerHaptic([110, 40, 160])
+      const tid = setTimeout(() => {
+        setPowerBidEvent((cur) => (cur?.id === eventKey ? null : cur))
+      }, 2400)
+      return () => clearTimeout(tid)
+    }
+  }, [bidHistory, currentPlayerId, basePrice, teamMap, audioOn])
+
+  // #3 New Auction Record Siren on ALL Viewer phones!
+  useEffect(() => {
+    if (!currentPlayerId || !leadingTeamId || maxSoldAmount <= 0) return
+    if (Number(currentBid) > maxSoldAmount && lastRecordPlayerRef.current !== currentPlayerId) {
+      lastRecordPlayerRef.current = currentPlayerId
+      if (audioOn) playRecordSiren(true)
+      triggerHaptic([130, 50, 130, 50, 200])
+    }
+  }, [currentBid, maxSoldAmount, currentPlayerId, leadingTeamId, audioOn])
+
+  // Trigger confetti, haptics & optional audio on viewer phones whenever a new live event arrives!
   useEffect(() => {
     if (!lastEvent?.id || lastEvent.id === lastEventIdRef.current) return
     lastEventIdRef.current = lastEvent.id
 
     if (lastEvent.type === 'sold') {
       setConfettiKey(Date.now())
+      triggerHaptic([140, 60, 140, 60, 260])
       if (audioOn) playSoldSound(true)
     } else if (lastEvent.type === 'unsold') {
       if (audioOn) playUnsoldSound(true)
     } else if (lastEvent.type === 'bid') {
+      triggerHaptic([45])
       if (audioOn) playBidSound(true)
     } else if (lastEvent.type === 'call') {
-      if (audioOn) playGavelTap(true, lastEvent.payload?.step || 1)
+      const step = lastEvent.payload?.step || 1
+      triggerHaptic(step === 1 ? [80] : step === 2 ? [90, 60, 90] : [120, 60, 120, 60, 180])
+      if (audioOn) playGavelTap(true, step)
     }
 
     if (audioOn && lastEvent.type && lastEvent.payload) {
@@ -196,6 +248,7 @@ export default function ViewerBroadcast({
       <div className="stadium-beam-left" aria-hidden="true" />
       <div className="stadium-beam-right" aria-hidden="true" />
       <ConfettiBurst triggerKey={confettiKey} />
+      <PowerBidShockwave powerBidEvent={powerBidEvent} />
       <PlayerWalkoutSplash player={currentPlayer} basePrice={basePrice} />
 
       {/* Public Live Broadcast Header */}
@@ -383,7 +436,10 @@ export default function ViewerBroadcast({
           <div className="space-y-5">
             {/* Main Live Spotlight Card (Read-Only!) */}
             <div
+              key={shakeKey > 0 ? `viewer-shake-${shakeKey}` : 'viewer-steady'}
               className={`relative overflow-hidden glass-gold rounded-[2rem] p-5 sm:p-8 court-grid transition-all ${
+                shakeKey > 0 ? 'animate-power-shake' : ''
+              } ${
                 hammerCallStep === 3
                   ? 'ring-4 ring-rose-500 animate-final-call'
                   : hammerCallStep === 2
@@ -402,29 +458,23 @@ export default function ViewerBroadcast({
                 />
               )}
 
-              {/* LIVE BIDDING WAR BANNER */}
+              {/* #3 NEW AUCTION RECORD BREAKING-NEWS SIREN */}
+              {!stampState && (
+                <RecordBidBanner
+                  currentBid={currentBid}
+                  maxSoldAmount={maxSoldAmount}
+                  leadingTeam={leadingTeam}
+                  visible={Boolean(leadingTeamId)}
+                />
+              )}
+
+              {/* #2 LIVE BIDDING WAR DUEL FACE-OFF */}
               {isBiddingWar && !hammerCallStep && !stampState && (
-                <div className="relative z-20 mb-4 rounded-2xl bg-gradient-to-r from-orange-600/30 via-amber-500/25 to-rose-600/30 border border-amber-400/60 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 animate-pop">
-                  <div className="flex items-center gap-2 text-amber-200 font-black text-xs sm:text-sm">
-                    <Flame className="w-4 h-4 text-orange-400 animate-pulse" />
-                    <span>
-                      {tr('ಬಿಡ್ಡಿಂಗ್ ಯುದ್ಧ!', 'BIDDING WAR!')} • {bidHistory.length} {tr('ಬಿಡ್‌ಗಳು', 'BIDS')}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {uniqueBiddingTeams.slice(-3).map((t, i) => (
-                      <span key={t.id} className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-white">
-                        {i > 0 && <span className="text-amber-300 text-[10px]">VS</span>}
-                        <span
-                          className="px-2.5 py-0.5 rounded-full border"
-                          style={{ borderColor: t.color, backgroundColor: `${t.color}33` }}
-                        >
-                          {t.name}
-                        </span>
-                      </span>
-                    ))}
-                  </div>
-                </div>
+                <BiddingWarFaceOff
+                  bidHistory={bidHistory}
+                  teams={teams}
+                  teamStats={teamStats}
+                />
               )}
 
               {/* Live 1-2-3 Hammer Call Banner */}

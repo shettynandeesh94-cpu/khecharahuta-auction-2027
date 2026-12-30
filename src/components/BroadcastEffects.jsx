@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Flame, Sparkles, TrendingUp } from 'lucide-react'
+import { Flame, Sparkles, TrendingUp, Zap, Trophy } from 'lucide-react'
 import { TOURNAMENT, getPositionLabel } from '../config'
 import { useLang } from '../context/LanguageContext'
 
@@ -198,6 +198,158 @@ export function VerdictOverlay({ stampState, player, team, basePrice = 1000 }) {
             )}
           </div>
         )}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * #1 Power Bid Shockwave Overlay!
+ * Fires whenever a bid jumps ≥ ₹2,000 over the previous bid in one single shot!
+ */
+export function PowerBidShockwave({ powerBidEvent }) {
+  const { tr } = useLang()
+  if (!powerBidEvent?.id) return null
+
+  return (
+    <>
+      <div
+        key={`ring-${powerBidEvent.id}`}
+        className="animate-shockwave"
+        aria-hidden="true"
+      />
+      <div
+        key={`toast-${powerBidEvent.id}`}
+        className="pointer-events-none fixed top-20 left-1/2 z-[114] w-[92%] max-w-md animate-flash-toast"
+      >
+        <div
+          className="rounded-2xl bg-gradient-to-r from-amber-500 via-yellow-300 to-orange-500 p-[2px] shadow-[0_14px_50px_rgba(250,204,21,0.55)]"
+        >
+          <div className="rounded-2xl bg-[#040d28]/95 px-5 py-3 flex items-center justify-center gap-3 text-center">
+            <Zap className="w-7 h-7 text-amber-300 fill-amber-300 shrink-0 animate-pulse" />
+            <div>
+              <div className="text-[10px] font-black tracking-[0.22em] text-amber-300 uppercase">
+                {tr('ಪವರ್ ಬಿಡ್!', 'POWER BID!')}
+              </div>
+              <div className="font-display text-lg sm:text-2xl font-black text-white leading-tight">
+                +₹{Number(powerBidEvent.jump).toLocaleString('en-IN')}{' '}
+                <span className="text-amber-300">{tr('ಏರಿಕೆ', 'BY')}</span>{' '}
+                {powerBidEvent.teamName}
+              </div>
+            </div>
+            <Zap className="w-7 h-7 text-amber-300 fill-amber-300 shrink-0 animate-pulse" />
+          </div>
+        </div>
+      </div>
+    </>
+  )
+}
+
+/**
+ * #3 New Auction Record Breaking-News Siren Banner!
+ * Fires whenever currentBid strictly beats the highest SOLD price of the entire night!
+ */
+export function RecordBidBanner({ currentBid, maxSoldAmount, leadingTeam, visible }) {
+  const { tr } = useLang()
+  if (!visible || !maxSoldAmount || currentBid <= maxSoldAmount) return null
+
+  return (
+    <div className="relative z-20 mb-4 rounded-2xl bg-gradient-to-r from-amber-500/35 via-yellow-300/30 to-amber-500/35 border-2 border-amber-300 px-4 py-2.5 flex flex-wrap items-center justify-center gap-2.5 animate-record-glow">
+      <Trophy className="w-5 h-5 text-amber-200 animate-bounce shrink-0" />
+      <span className="font-display text-sm sm:text-lg font-black tracking-wide text-amber-100 uppercase">
+        {tr('ಹೊಸ ದಾಖಲೆಯ ಬಿಡ್!', 'NEW AUCTION RECORD!')}
+      </span>
+      <span className="px-3 py-0.5 rounded-full bg-amber-300 text-slate-950 font-black text-xs sm:text-sm tabular-nums">
+        ₹{Number(currentBid).toLocaleString('en-IN')}
+      </span>
+      {leadingTeam && (
+        <span className="text-xs font-extrabold text-white">
+          ({leadingTeam.name})
+        </span>
+      )}
+    </div>
+  )
+}
+
+/**
+ * #2 Live "BIDDING WAR DUEL" Side-by-Side VS Face-Off Bar!
+ * Shows the last 2 battling teams, their colors, remaining purses, and live bid count!
+ */
+export function BiddingWarFaceOff({ bidHistory = [], teams = [], teamStats = {} }) {
+  const { tr } = useLang()
+  if (bidHistory.length < 3) return null
+
+  // Pick the 2 most recent distinct battling teams
+  const seen = []
+  for (let i = bidHistory.length - 1; i >= 0; i--) {
+    const id = bidHistory[i].teamId
+    if (id && !seen.includes(id)) seen.push(id)
+    if (seen.length === 2) break
+  }
+  if (seen.length < 2) return null
+
+  const teamMap = Object.fromEntries(teams.map((t) => [t.id, t]))
+  const teamA = teamMap[seen[0]]
+  const teamB = teamMap[seen[1]]
+  if (!teamA || !teamB) return null
+
+  const purseA = Number(teamStats[teamA.id]?.remainingPurse ?? teamA.purse ?? 0)
+  const purseB = Number(teamStats[teamB.id]?.remainingPurse ?? teamB.purse ?? 0)
+  const totalPurse = Math.max(1, purseA + purseB)
+  const pctA = Math.round((purseA / totalPurse) * 100)
+
+  return (
+    <div className="relative z-20 mb-4 rounded-2xl bg-gradient-to-r from-[#040d28]/95 via-orange-950/55 to-[#040d28]/95 border-2 border-amber-400/65 p-3 sm:p-4 animate-pop shadow-xl">
+      <div className="flex items-center justify-center gap-2 text-[10px] sm:text-xs font-black tracking-[0.2em] text-amber-300 uppercase mb-2.5">
+        <Flame className="w-4 h-4 text-orange-400 animate-pulse" />
+        <span>
+          {tr('ಬಿಡ್ಡಿಂಗ್ ಯುದ್ಧ!', 'BIDDING WAR FACE-OFF!')} • {bidHistory.length}{' '}
+          {tr('ಬಿಡ್‌ಗಳು', 'BIDS')}
+        </span>
+        <Flame className="w-4 h-4 text-orange-400 animate-pulse" />
+      </div>
+
+      <div className="grid grid-cols-11 items-center gap-2">
+        {/* Team A */}
+        <div
+          className="col-span-5 rounded-xl border-2 px-3 py-2 text-left min-w-0"
+          style={{ borderColor: teamA.color, backgroundColor: `${teamA.color}28` }}
+        >
+          <div className="text-xs sm:text-sm font-black text-white truncate">{teamA.name}</div>
+          <div className="text-[10px] sm:text-xs font-extrabold text-amber-200 tabular-nums">
+            {tr('ಪರ್ಸ್:', 'Purse:')} ₹{purseA.toLocaleString('en-IN')}
+          </div>
+        </div>
+
+        {/* Center VS Badge */}
+        <div className="col-span-1 flex items-center justify-center">
+          <span className="px-2 py-1 rounded-full bg-amber-400 text-slate-950 font-display text-xs sm:text-sm font-black shadow-lg">
+            VS
+          </span>
+        </div>
+
+        {/* Team B */}
+        <div
+          className="col-span-5 rounded-xl border-2 px-3 py-2 text-right min-w-0"
+          style={{ borderColor: teamB.color, backgroundColor: `${teamB.color}28` }}
+        >
+          <div className="text-xs sm:text-sm font-black text-white truncate">{teamB.name}</div>
+          <div className="text-[10px] sm:text-xs font-extrabold text-amber-200 tabular-nums">
+            {tr('ಪರ್ಸ್:', 'Purse:')} ₹{purseB.toLocaleString('en-IN')}
+          </div>
+        </div>
+      </div>
+
+      {/* Live Purse Tug-of-War Comparison Bar */}
+      <div className="mt-2.5 h-2 rounded-full overflow-hidden flex bg-white/10">
+        <div
+          className="h-full transition-all duration-500"
+          style={{ width: `${pctA}%`, backgroundColor: teamA.color }}
+        />
+        <div
+          className="h-full transition-all duration-500"
+          style={{ width: `${100 - pctA}%`, backgroundColor: teamB.color }}
+        />
       </div>
     </div>
   )

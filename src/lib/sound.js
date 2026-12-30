@@ -141,3 +141,148 @@ export function playPaddleAlert(enabled = true) {
   tone(880, 0, 0.08, 'sine', 0.14)
   tone(1174, 0.09, 0.12, 'triangle', 0.15)
 }
+
+/**
+ * #4 Safe Phone Haptic Vibration (Android phones physically feel Final Call / Power Bid / SOLD!)
+ */
+export function triggerHaptic(pattern = [80]) {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(pattern)
+    }
+  } catch {
+    // ignore on unsupported devices / iOS Safari
+  }
+}
+
+/**
+ * #1 Power Bid (+₹2,000 / +₹5,000 jump) stadium sub-bass boom + lightning sweep!
+ */
+export function playPowerBidBoom(enabled = true) {
+  if (!enabled) return
+  const ctx = getCtx()
+  if (!ctx) return
+  try {
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.type = 'sawtooth'
+    osc.frequency.setValueAtTime(160, ctx.currentTime)
+    osc.frequency.exponentialRampToValueAtTime(42, ctx.currentTime + 0.42)
+    gain.gain.setValueAtTime(0.001, ctx.currentTime)
+    gain.gain.exponentialRampToValueAtTime(0.24, ctx.currentTime + 0.025)
+    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.5)
+    osc.connect(gain)
+    gain.connect(ctx.destination)
+    osc.start()
+    osc.stop(ctx.currentTime + 0.55)
+  } catch {
+    // ignore
+  }
+  tone(520, 0.02, 0.12, 'triangle', 0.14)
+  tone(780, 0.08, 0.18, 'triangle', 0.15)
+  tone(1040, 0.14, 0.25, 'sine', 0.13)
+}
+
+/**
+ * #3 New Auction Record golden siren brass blast!
+ */
+export function playRecordSiren(enabled = true) {
+  if (!enabled) return
+  tone(523.25, 0, 0.18, 'sawtooth', 0.12)
+  tone(659.25, 0.08, 0.22, 'sawtooth', 0.12)
+  tone(783.99, 0.16, 0.28, 'sawtooth', 0.13)
+  tone(1046.5, 0.24, 0.58, 'triangle', 0.18)
+  tone(1318.5, 0.30, 0.52, 'sine', 0.14)
+  playCrowdCheer(1.6, 0.12)
+}
+
+/**
+ * #5 Stage DJ Soundboard — Stadium Air Horn
+ */
+export function playAirHorn(enabled = true) {
+  if (!enabled) return
+  const ctx = getCtx()
+  if (!ctx) return
+  const freqs = [392, 493.88, 587.33]
+  const blasts = [
+    { start: 0, dur: 0.22 },
+    { start: 0.27, dur: 0.22 },
+    { start: 0.54, dur: 0.55 },
+  ]
+  for (const b of blasts) {
+    for (const f of freqs) {
+      tone(f, b.start, b.dur, 'sawtooth', 0.065)
+    }
+  }
+}
+
+/**
+ * #5 Stage DJ Soundboard — Suspense Drum Roll
+ */
+export function playDrumRoll(enabled = true) {
+  if (!enabled) return
+  const hits = 18
+  for (let i = 0; i < hits; i++) {
+    const progress = i / hits
+    const t = progress * progress * 1.45
+    const vol = 0.05 + progress * 0.12
+    tone(180 + (i % 2) * 35, t, 0.045, 'triangle', vol)
+    tone(95, t, 0.05, 'sine', vol * 0.7)
+  }
+  tone(140, 1.55, 0.38, 'sawtooth', 0.18)
+  tone(75, 1.55, 0.45, 'sine', 0.2)
+}
+
+/**
+ * #5 Stage DJ Soundboard — Volleyball Referee Whistle
+ */
+export function playWhistle(enabled = true) {
+  if (!enabled) return
+  const ctx = getCtx()
+  if (!ctx) return
+  try {
+    const osc = ctx.createOscillator()
+    const lfo = ctx.createOscillator()
+    const lfoGain = ctx.createGain()
+    const gain = ctx.createGain()
+
+    osc.type = 'sine'
+    osc.frequency.setValueAtTime(2850, ctx.currentTime)
+    lfo.type = 'sine'
+    lfo.frequency.setValueAtTime(34, ctx.currentTime)
+    lfoGain.gain.setValueAtTime(140, ctx.currentTime)
+
+    lfo.connect(lfoGain)
+    lfoGain.connect(osc.frequency)
+
+    gain.gain.setValueAtTime(0.0001, ctx.currentTime)
+    gain.gain.exponentialRampToValueAtTime(0.14, ctx.currentTime + 0.03)
+    gain.gain.setValueAtTime(0.13, ctx.currentTime + 0.45)
+    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.65)
+
+    osc.connect(gain)
+    gain.connect(ctx.destination)
+    osc.start()
+    lfo.start()
+    osc.stop(ctx.currentTime + 0.68)
+    lfo.stop(ctx.currentTime + 0.68)
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * #5 Stage DJ Soundboard — Big Stadium Applause
+ */
+export function playBigApplause(enabled = true) {
+  if (!enabled) return
+  playCrowdCheer(2.8, 0.18)
+}
+
+export function playDjSfx(sfxId, enabled = true) {
+  if (!enabled) return
+  if (sfxId === 'horn') playAirHorn(true)
+  if (sfxId === 'drum') playDrumRoll(true)
+  if (sfxId === 'whistle') playWhistle(true)
+  if (sfxId === 'applause') playBigApplause(true)
+}

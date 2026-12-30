@@ -3,7 +3,7 @@ import { Gavel, Users, ListChecks, Trophy, Database, Volume2, VolumeX, Languages
 import { DEFAULT_TEAMS, SAMPLE_PLAYERS, TOURNAMENT } from './config'
 import { useLang } from './context/LanguageContext'
 import { supabase, isSupabaseConfigured } from './lib/supabase'
-import { playBidSound, playSoldSound, playUnsoldSound, playGavelTap, playReactionPop, playPaddleAlert } from './lib/sound'
+import { playBidSound, playSoldSound, playUnsoldSound, playGavelTap, playReactionPop, playPaddleAlert, playDjSfx, triggerHaptic } from './lib/sound'
 import { buildAnnouncementText, speakAuctionLineAsync, stopSpeaking } from './lib/voice'
 import { getDefaultPin, hashTeamPin } from './lib/pinHash'
 import {
@@ -85,6 +85,8 @@ export default function App() {
   const seenVoteIdsRef = useRef(new Set())
   const authEmailRef = useRef('')
   const soundOnRef = useRef(true)
+  const viewerAudioOnRef = useRef(false)
+  const seenSfxIdsRef = useRef(new Set())
 
   const [tab, setTab] = useState('stage')
   const [players, setPlayers] = useState(() => saved?.players || SAMPLE_PLAYERS)
@@ -252,12 +254,26 @@ export default function App() {
           setWheelOpen(true)
         }
       },
+      onDjSfx: (payload) => {
+        if (!payload?.sfxId || !payload?.id) return
+        if (seenSfxIdsRef.current.has(payload.id)) return
+        seenSfxIdsRef.current.add(payload.id)
+        const canPlay = authEmailRef.current ? soundOnRef.current : viewerAudioOnRef.current
+        if (canPlay) playDjSfx(payload.sfxId, true)
+      },
     })
     interactiveBusRef.current = bus
     return () => {
       bus.cleanup()
       interactiveBusRef.current = null
     }
+  }, [])
+
+  const handlePlayDjSfx = useCallback((sfxId) => {
+    interactiveBusRef.current?.send('dj_sfx', {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      sfxId,
+    })
   }, [])
 
   const handleSendPaddleBid = useCallback((payload) => {
@@ -611,6 +627,7 @@ export default function App() {
     setStampState({ type: 'sold', teamName: team?.name || '', amount: soldAmt })
     setConfettiKey(Date.now())
     playSoldSound(soundOn)
+    triggerHaptic([140, 60, 140, 60, 260])
 
     const payload = {
       full_name: player?.full_name || 'Player',
@@ -679,6 +696,7 @@ export default function App() {
       if (runToken.cancelled) return
       setHammerCallStep(step)
       playGavelTap(soundOn, step)
+      triggerHaptic(step === 1 ? [80] : step === 2 ? [90, 60, 90] : [120, 60, 120, 60, 180])
       const payload = { step, teamName, full_name: fullName, amount }
       emitEvent('call', payload)
       await sayAsync('call', payload)
@@ -808,6 +826,9 @@ export default function App() {
           onSendPaddleBid={handleSendPaddleBid}
           pollVotes={pollVotes}
           onSendPollVote={handleSendPollVote}
+          onViewerAudioChange={(on) => {
+            viewerAudioOnRef.current = on
+          }}
           spinOpen={wheelOpen}
           spinCommand={spinCommand}
           onCloseSpin={() => setWheelOpen(false)}
@@ -1136,6 +1157,8 @@ export default function App() {
             hammerCallStep={hammerCallStep}
             pollVotes={pollVotes}
             onOpenWheel={() => setWheelOpen(true)}
+            onPlayDjSfx={handlePlayDjSfx}
+            soundOn={soundOn}
             onSelectPlayer={(id) => resetStageBid(id)}
             onSelectTeam={handleSelectTeam}
             onRaiseBid={handleRaiseBid}

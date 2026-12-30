@@ -209,6 +209,7 @@ export function createInteractiveBus(handlers = {}) {
     if (eventName === 'paddle_bid') handlers.onPaddleBid?.(payload)
     if (eventName === 'poll_vote') handlers.onPollVote?.(payload)
     if (eventName === 'wheel_spin') handlers.onWheelSpin?.(payload)
+    if (eventName === 'dj_sfx') handlers.onDjSfx?.(payload)
   }
 
   if (!isSupabaseConfigured || !supabase) {
@@ -225,6 +226,7 @@ export function createInteractiveBus(handlers = {}) {
     .on('broadcast', { event: 'paddle_bid' }, (msg) => dispatch('paddle_bid', msg?.payload))
     .on('broadcast', { event: 'poll_vote' }, (msg) => dispatch('poll_vote', msg?.payload))
     .on('broadcast', { event: 'wheel_spin' }, (msg) => dispatch('wheel_spin', msg?.payload))
+    .on('broadcast', { event: 'dj_sfx' }, (msg) => dispatch('dj_sfx', msg?.payload))
     .subscribe()
 
   return {

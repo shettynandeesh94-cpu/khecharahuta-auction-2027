@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Gavel,
   Undo2,
@@ -19,8 +19,10 @@ import {
 import { POSITIONS, TOURNAMENT, getPositionLabel } from '../config'
 import { useLang } from '../context/LanguageContext'
 import { downloadSoldPosterPNG } from '../lib/soldPoster'
-import { BidMomentumBar, VerdictOverlay } from './BroadcastEffects'
+import { BidMomentumBar, VerdictOverlay, PowerBidShockwave, RecordBidBanner, BiddingWarFaceOff } from './BroadcastEffects'
 import CrowdPollWidget from './CrowdPollWidget'
+import DjSoundboard from './DjSoundboard'
+import { playPowerBidBoom, playRecordSiren, triggerHaptic } from '../lib/sound'
 
 export default function LiveStage({
   players,
@@ -40,6 +42,8 @@ export default function LiveStage({
   hammerCallStep,
   pollVotes = {},
   onOpenWheel,
+  onPlayDjSfx,
+  soundOn = true,
   onSelectPlayer,
   onSelectTeam,
   onRaiseBid,
@@ -57,6 +61,18 @@ export default function LiveStage({
   const [bidWarning, setBidWarning] = useState('')
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [pulseKey, setPulseKey] = useState(0)
+  const [powerBidEvent, setPowerBidEvent] = useState(null)
+  const [shakeKey, setShakeKey] = useState(0)
+  const lastPowerKeyRef = useRef('')
+  const lastRecordPlayerRef = useRef('')
+
+  const maxSoldAmount = useMemo(() => {
+    let max = 0
+    for (const r of Object.values(results || {})) {
+      if (r?.status === 'sold' && Number(r.amount) > max) max = Number(r.amount)
+    }
+    return max
+  }, [results])
 
   const currentPlayer = players.find((p) => p.id === currentPlayerId) || null
   const leadingTeam = teams.find((t) => t.id === leadingTeamId) || null
@@ -70,6 +86,37 @@ export default function LiveStage({
   useEffect(() => {
     setPulseKey((k) => k + 1)
   }, [currentBid])
+
+  // #1 Power Bid Shockwave detection (jump ≥ ₹2,000 in one shot!)
+  useEffect(() => {
+    if (!currentPlayerId || bidHistory.length === 0) return
+    const latest = bidHistory[bidHistory.length - 1]
+    const prevAmt = bidHistory.length >= 2 ? Number(bidHistory[bidHistory.length - 2].amount) : Number(basePrice || 0)
+    const jump = Number(latest?.amount || 0) - prevAmt
+    const eventKey = `${currentPlayerId}:${bidHistory.length}:${latest?.amount}`
+    if (jump >= 2000 && eventKey !== lastPowerKeyRef.current) {
+      lastPowerKeyRef.current = eventKey
+      const team = teams.find((t) => t.id === latest.teamId)
+      setPowerBidEvent({ id: eventKey, jump, teamName: team?.name || 'Team' })
+      setShakeKey((k) => k + 1)
+      playPowerBidBoom(soundOn)
+      triggerHaptic([110, 40, 160])
+      const tid = setTimeout(() => {
+        setPowerBidEvent((cur) => (cur?.id === eventKey ? null : cur))
+      }, 2400)
+      return () => clearTimeout(tid)
+    }
+  }, [bidHistory, currentPlayerId, basePrice, teams, soundOn])
+
+  // #3 New Auction Record Siren (once per player crossing previous night's record!)
+  useEffect(() => {
+    if (!currentPlayerId || !leadingTeamId || maxSoldAmount <= 0) return
+    if (currentBid > maxSoldAmount && lastRecordPlayerRef.current !== currentPlayerId) {
+      lastRecordPlayerRef.current = currentPlayerId
+      playRecordSiren(soundOn)
+      triggerHaptic([130, 50, 130, 50, 200])
+    }
+  }, [currentBid, maxSoldAmount, currentPlayerId, leadingTeamId, soundOn])
 
   useEffect(() => {
     const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement))
@@ -286,6 +333,12 @@ export default function LiveStage({
         </div>
       </div>
 
+      {/* #1 Power Bid Shockwave Overlay */}
+      <PowerBidShockwave powerBidEvent={powerBidEvent} />
+
+      {/* #5 Stage DJ Hype Soundboard */}
+      <DjSoundboard onPlaySfx={onPlayDjSfx} />
+
       {/* Main Broadcast Stage */}
       {!currentPlayer ? (
         <div className="glass-gold rounded-3xl p-12 sm:p-16 text-center">
@@ -309,7 +362,10 @@ export default function LiveStage({
         </div>
       ) : (
         <div
+          key={shakeKey > 0 ? `stage-shake-${shakeKey}` : 'stage-steady'}
           className={`relative overflow-hidden glass-gold rounded-[2rem] p-5 sm:p-8 court-grid transition-all ${
+            shakeKey > 0 ? 'animate-power-shake' : ''
+          } ${
             hammerCallStep === 3
               ? 'ring-4 ring-rose-500 animate-final-call'
               : hammerCallStep === 2
@@ -329,30 +385,23 @@ export default function LiveStage({
             />
           )}
 
-          {/* LIVE BIDDING WAR BANNER (2+ teams battling!) */}
+          {/* #3 NEW AUCTION RECORD BREAKING-NEWS SIREN */}
+          {!stampState && (
+            <RecordBidBanner
+              currentBid={currentBid}
+              maxSoldAmount={maxSoldAmount}
+              leadingTeam={leadingTeam}
+              visible={Boolean(leadingTeamId)}
+            />
+          )}
+
+          {/* #2 LIVE BIDDING WAR DUEL FACE-OFF (Side-by-side VS + Remaining Purses!) */}
           {isBiddingWar && !hammerCallStep && !stampState && (
-            <div className="relative z-20 mb-4 rounded-2xl bg-gradient-to-r from-orange-600/30 via-amber-500/25 to-rose-600/30 border border-amber-400/60 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 animate-pop">
-              <div className="flex items-center gap-2 text-amber-200 font-black text-xs sm:text-sm tracking-wide">
-                <Flame className="w-4 h-4 text-orange-400 animate-pulse" />
-                <span>
-                  {tr('ಬಿಡ್ಡಿಂಗ್ ಯುದ್ಧ!', 'BIDDING WAR!')} • {bidHistory.length}{' '}
-                  {tr('ಬಿಡ್‌ಗಳು', 'BIDS')}
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {uniqueBiddingTeams.slice(-3).map((t, i) => (
-                  <span key={t.id} className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-white">
-                    {i > 0 && <span className="text-amber-300 text-[10px]">VS</span>}
-                    <span
-                      className="px-2.5 py-0.5 rounded-full border"
-                      style={{ borderColor: t.color, backgroundColor: `${t.color}33` }}
-                    >
-                      {t.name}
-                    </span>
-                  </span>
-                ))}
-              </div>
-            </div>
+            <BiddingWarFaceOff
+              bidHistory={bidHistory}
+              teams={teams}
+              teamStats={teamStats}
+            />
           )}
 
           {/* LIVE 3-CALL IPL HAMMER BANNER */}
